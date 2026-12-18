@@ -5,6 +5,7 @@ pub mod commands;
 pub mod compare;
 pub mod dedup;
 pub mod error;
+mod finder;
 pub mod hashing;
 pub mod jobs;
 pub mod persist;
@@ -21,7 +22,7 @@ pub fn run() {
         )
         .try_init();
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -192,6 +193,7 @@ pub fn run() {
             commands::verify::verify_paste,
             commands::verify::verify_checksum_file,
             commands::compare::compare_folders,
+            finder::take_compare_requests,
             commands::dedup::find_duplicates,
             commands::trash::move_to_trash,
             commands::export::export_results,
@@ -203,6 +205,11 @@ pub fn run() {
             commands::qa::qa_cleanup,
             commands::external::open_external,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running ZHashCheck");
+        .build(tauri::generate_context!())
+        .expect("error while building ZHashCheck");
+
+    // AppKit can dispatch a service before Tauri's Ready/setup callback runs.
+    #[cfg(target_os = "macos")]
+    finder::macos::install(app.handle());
+    app.run(|_, _| {});
 }

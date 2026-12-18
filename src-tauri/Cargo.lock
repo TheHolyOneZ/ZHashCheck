@@ -5670,6 +5670,7 @@ dependencies = [
  "anyhow",
  "blake2",
  "blake3",
+ "cc",
  "crc32fast",
  "dashmap",
  "digest",

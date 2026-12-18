@@ -74,6 +74,8 @@ You don't need to know what a "hash" is to use it. Just drop a file in the windo
   </tr>
 </table>
 
+On macOS, select one or two files or folders in Finder and choose **Services → Compare with ZHashCheck**. If you start with one item, drop the second into Compare or use the service again. Selecting both at once starts the comparison immediately.
+
 ---
 
 ## 🚀 Get it
