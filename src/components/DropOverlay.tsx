@@ -2,6 +2,7 @@
 
 import { useCallback } from "react";
 import { toast } from "sonner";
+import { useCompareStore } from "@/store/compare";
 import { useDropFiles } from "@/hooks/useDropFiles";
 import { useUiStore } from "@/store/ui";
 import { useJobsStore } from "@/store/jobs";
@@ -9,6 +10,7 @@ import { hashFiles } from "@/lib/ipc";
 import { errMsg } from "@/lib/format";
 
 export function DropOverlay() {
+  const comparing = useUiStore((s) => s.view === "compare");
   const setView = useUiStore((s) => s.setView);
   const defaultAlgos = useUiStore((s) => s.defaultAlgos);
   const setRunning = useJobsStore((s) => s.setRunning);
@@ -19,6 +21,10 @@ export function DropOverlay() {
   const onDrop = useCallback(
     async (paths: string[]) => {
       if (!paths.length) return;
+      if (useUiStore.getState().view === "compare") {
+        useCompareStore.getState().receive(paths);
+        return;
+      }
       reset();
       clearRows();
       setView("hash");
@@ -41,9 +47,9 @@ export function DropOverlay() {
   return (
     <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-sm">
       <div className="rounded-2xl border-2 border-dashed border-primary px-12 py-10 text-center">
-        <div className="text-sm font-medium text-foreground">Drop to hash</div>
+        <div className="text-sm font-medium text-foreground">{comparing ? "Drop to compare" : "Drop to hash"}</div>
         <div className="mt-1 text-xs text-muted-foreground">
-          {defaultAlgos.join(" · ")}
+          {comparing ? "Choose one or two files or folders" : defaultAlgos.join(" · ")}
         </div>
       </div>
     </div>

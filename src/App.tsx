@@ -1,8 +1,10 @@
 // Copyright (c) 2026 TheHolyOneZ
 
 import { useEffect, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { platform } from "@tauri-apps/plugin-os";
 import { toast } from "sonner";
 import { Toaster } from "sonner";
 import { Sidebar } from "@/components/Sidebar";
@@ -22,6 +24,7 @@ import { AboutView } from "@/routes/AboutView";
 import { useTheme } from "@/hooks/useTheme";
 import { useGlobalHotkeys } from "@/hooks/useGlobalHotkeys";
 import { useUiStore, type ViewId } from "@/store/ui";
+import { useCompareStore } from "@/store/compare";
 import { useJobsStore } from "@/store/jobs";
 import { hashFiles } from "@/lib/ipc";
 import { errMsg } from "@/lib/format";
@@ -90,6 +93,29 @@ export function App() {
     }));
     return () => { unsubs.forEach((p) => p.then((un) => un()).catch(() => {})); };
   }, [setView, defaultAlgos]);
+
+  useEffect(() => {
+    if (!isTauri() || platform() !== "macos") return;
+    let active = true;
+    let pending = Promise.resolve();
+    function drain() {
+      pending = pending.then(async () => {
+        if (!active) return;
+        const requests = await invoke<string[][]>("take_compare_requests");
+        for (const paths of requests) {
+          setPaletteOpen(false);
+          setView("compare");
+          useCompareStore.getState().receive(paths);
+        }
+      }).catch((e) => { toast.error(errMsg(e)); });
+    }
+    const listener = listen("finder:compare", drain);
+    void listener.then(drain).catch((e) => { toast.error(errMsg(e)); });
+    return () => {
+      active = false;
+      void listener.then((off) => off()).catch(() => {});
+    };
+  }, [setView]);
 
   const Current = views[view];
 

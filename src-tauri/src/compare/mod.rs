@@ -12,6 +12,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use ts_rs::TS;
 
+mod paths;
+pub use paths::compare_paths_blocking;
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/bindings/")]
 #[serde(rename_all = "camelCase")]
@@ -54,6 +57,7 @@ pub struct SoloEntry {
 #[ts(export, export_to = "../../src/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct CompareReport {
+    pub single_file: bool,
     pub root_a: String,
     pub root_b: String,
     pub algo: Algo,
@@ -174,6 +178,7 @@ pub fn compare_folders_blocking(
         .partition(|p| matches!((&p.hash_a, &p.hash_b), (Some(a), Some(b)) if a == b));
 
     Ok(CompareReport {
+        single_file: false,
         root_a: a.display().to_string(),
         root_b: b.display().to_string(),
         algo: opts.algo,

@@ -1,14 +1,15 @@
 // Copyright (c) 2026 TheHolyOneZ
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { toast } from "sonner";
-import { FolderOpen, GitCompareArrows } from "lucide-react";
+import { ArrowLeftRight, File, FolderOpen, GitCompareArrows } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { compareFolders, onCompareReport, onJobError } from "@/lib/ipc";
+import { HashCell } from "@/components/HashCell";
+import { differenceCount, useCompareStore } from "@/store/compare";
 import { errMsg, formatBytes } from "@/lib/format";
 import { useContextMenu } from "@/hooks/useContextMenu";
 import { useUiStore } from "@/store/ui";
@@ -16,116 +17,146 @@ import type { CompareReport } from "@/bindings/CompareReport";
 
 type Bucket = "identical" | "differ" | "sizeDiffer" | "onlyA" | "onlyB";
 
+function PathInput({ side }: { side: "a" | "b" }) {
+  const path = useCompareStore((s) => s[side]);
+  const select = useCompareStore((s) => s.select);
+  const run = useCompareStore((s) => s.run);
+  const label = side.toUpperCase();
+
+  async function pick(directory: boolean) {
+    try {
+      const value = await openDialog({ directory });
+      if (typeof value === "string") select({ [side]: value });
+    } catch (error) {
+      toast.error(errMsg(error));
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      <label className="text-xs font-medium" htmlFor={side}>{label}</label>
+      <Input id={side} value={path} title={path} className="min-w-0 font-mono text-xs"
+        onChange={(e) => select({ [side]: e.target.value }, false)}
+        onKeyDown={(e) => { if (e.key === "Enter") run(); }}
+        placeholder="Drop a file or folder, or enter a path" />
+      <Button variant="outline" size="sm" onClick={() => pick(false)} aria-label={"Pick file " + label}>
+        <File className="h-4 w-4" /> File
+      </Button>
+      <Button variant="outline" size="sm" onClick={() => pick(true)} aria-label={"Pick folder " + label}>
+        <FolderOpen className="h-4 w-4" /> Folder
+      </Button>
+    </div>
+  );
+}
+
 export function CompareView() {
+  const { a, b, select, run, stop, busy, report, error, includeHidden } = useCompareStore();
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
+        <h1 className="text-sm font-semibold">Compare</h1>
+        <span className="ml-3 text-xs text-muted-foreground">
+          Drop two files or two folders together or one at a time.
+        </span>
+      </header>
+      <div className="space-y-4 overflow-auto p-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Files or folders</CardTitle>
+            <p className="text-xs text-muted-foreground">
+              Comparison starts when both sides are selected. Folders are matched by relative path.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <PathInput side="a" />
+            <PathInput side="b" />
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="mr-auto flex items-center gap-2 text-xs">
+                <input type="checkbox" className="accent-primary" checked={includeHidden}
+                  onChange={(e) => {
+                    useCompareStore.setState({ includeHidden: e.target.checked });
+                    select({});
+                  }} />
+                Include hidden files
+              </label>
+              <Button size="sm" variant="ghost" disabled={!a && !b} onClick={() => select({ a: "", b: "" })}>Clear</Button>
+              <Button size="sm" variant="outline" disabled={!a && !b} onClick={() => select({ a: b, b: a })}>
+                <ArrowLeftRight className="h-4 w-4" /> Swap
+              </Button>
+              {busy ? (
+                <Button size="sm" variant="outline" onClick={stop}>Cancel comparison</Button>
+              ) : (
+                <Button size="sm" onClick={run} disabled={!a || !b}>
+                  <GitCompareArrows className="h-4 w-4" /> Compare
+                </Button>
+              )}
+            </div>
+            {busy && <p className="text-xs" role="status">Comparing…</p>}
+            {error && <p role="alert" className="break-all text-xs text-rose-600 dark:text-rose-400">{error}</p>}
+          </CardContent>
+        </Card>
+        {report && <Results report={report} />}
+      </div>
+    </div>
+  );
+}
+
+function Results({ report }: { report: CompareReport }) {
   const density = useUiStore((s) => s.density);
   const rowPad = density === "compact" ? "px-2 py-1" : "px-2 py-1.5";
-  const [a, setA] = useState("");
-  const [b, setB] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [report, setReport] = useState<CompareReport | null>(null);
-  const [bucket, setBucket] = useState<Bucket>("differ");
-
-  useEffect(() => {
-    const unsubs: Array<Promise<() => void>> = [];
-    unsubs.push(onCompareReport((_id, r) => {
-      setReport(r);
-      setBusy(false);
-    }));
-
-
-    unsubs.push(onJobError((e) => {
-      if (e.path) return;
-      setBusy(false);
-      toast.error(e.message);
-    }));
-    return () => { unsubs.forEach((p) => p.then((un) => un()).catch(() => {})); };
-  }, []);
-
-  async function pickA() {
-    const p = await openDialog({ directory: true });
-    if (typeof p === "string") setA(p);
-  }
-  async function pickB() {
-    const p = await openDialog({ directory: true });
-    if (typeof p === "string") setB(p);
-  }
-
-  async function run() {
-    if (!a || !b) {
-      toast.error("Pick two folders to compare.");
-      return;
-    }
-    setBusy(true);
-    setReport(null);
-    try {
-      await compareFolders(a, b, null);
-    } catch (e) {
-      setBusy(false);
-      toast.error(errMsg(e));
-    }
-  }
-
-  const counts = report ? {
-    identical: report.identical.length,
+  const counts = {
     differ: report.differ.length,
     sizeDiffer: report.sizeDiffer.length,
     onlyA: report.onlyA.length,
     onlyB: report.onlyB.length,
-  } : null;
-
+    identical: report.identical.length,
+  };
+  const [bucket, setBucket] = useState<Bucket>(() => {
+    const order: Bucket[] = ["differ", "sizeDiffer", "onlyA", "onlyB"];
+    return order.find((id) => counts[id]) ?? "identical";
+  });
+  const changes = differenceCount(report);
+  let summary = changes ? "Differences found" : "No differences found";
+  if (report.singleFile) {
+    summary = changes ? "File contents differ" : "File contents match";
+    if (counts.sizeDiffer) summary = "File sizes differ";
+  }
+  const pair = report.identical[0] ?? report.differ[0] ?? report.sizeDiffer[0];
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-        <h1 className="text-sm font-semibold">Compare folders</h1>
-        <span className="ml-3 text-xs text-muted-foreground">
-          Diff two trees by content hash, not by name — catches renames, partial copies, and silent corruption.
-        </span>
-      </header>
-
-      <div className="space-y-4 overflow-auto p-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>Folders</CardTitle>
-            <p className="text-[11px] text-muted-foreground">
-              We hash every file in both trees and group results into five buckets. Files whose sizes already differ are flagged without being re-read.
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <div className="flex gap-2">
-              <Input value={a} onChange={(e) => setA(e.target.value)} placeholder="Folder A" className="font-mono text-xs" />
-              <Button variant="outline" size="sm" onClick={pickA}><FolderOpen className="h-4 w-4" /></Button>
+    <Card>
+      <CardHeader>
+        <CardTitle role="status" className={changes ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}>
+          {summary}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {report.singleFile && pair ? (
+          <div className="space-y-2 text-xs">
+            <div className="flex items-center gap-3">
+              <span>A · {pair.sizeA.toLocaleString()} bytes</span>
+              {pair.hashA && <HashCell className="min-w-0 flex-1" algo={report.algo} hex={pair.hashA} full />}
             </div>
-            <div className="flex gap-2">
-              <Input value={b} onChange={(e) => setB(e.target.value)} placeholder="Folder B" className="font-mono text-xs" />
-              <Button variant="outline" size="sm" onClick={pickB}><FolderOpen className="h-4 w-4" /></Button>
+            <div className="flex items-center gap-3">
+              <span>B · {pair.sizeB.toLocaleString()} bytes</span>
+              {pair.hashB && <HashCell className="min-w-0 flex-1" algo={report.algo} hex={pair.hashB} full />}
             </div>
-            <Button size="sm" onClick={run} disabled={busy}>
-              <GitCompareArrows className="h-4 w-4" /> {busy ? "Comparing…" : "Compare"}
-            </Button>
-          </CardContent>
-        </Card>
-
-        {report && counts && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Results</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="flex flex-wrap gap-1.5">
-                <Tab on={bucket === "differ"}      onClick={() => setBucket("differ")}      label="Differ"      count={counts.differ}     tone="rose" />
-                <Tab on={bucket === "sizeDiffer"}  onClick={() => setBucket("sizeDiffer")}  label="Size differ" count={counts.sizeDiffer} tone="rose" />
-                <Tab on={bucket === "onlyA"}       onClick={() => setBucket("onlyA")}       label="Only in A"   count={counts.onlyA}      tone="amber" />
-                <Tab on={bucket === "onlyB"}       onClick={() => setBucket("onlyB")}       label="Only in B"   count={counts.onlyB}      tone="amber" />
-                <Tab on={bucket === "identical"}   onClick={() => setBucket("identical")}   label="Identical"   count={counts.identical}  tone="emerald" />
-              </div>
-              <div className="mt-3 max-h-[60vh] overflow-auto rounded-md border">
-                {renderBucket(report, bucket, rowPad, a, b)}
-              </div>
-            </CardContent>
-          </Card>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-1.5">
+              <Tab on={bucket === "differ"}      onClick={() => setBucket("differ")}      label="Differ"      count={counts.differ}     tone="rose" />
+              <Tab on={bucket === "sizeDiffer"}  onClick={() => setBucket("sizeDiffer")}  label="Size differ" count={counts.sizeDiffer} tone="rose" />
+              <Tab on={bucket === "onlyA"}       onClick={() => setBucket("onlyA")}       label="Only in A"   count={counts.onlyA}      tone="amber" />
+              <Tab on={bucket === "onlyB"}       onClick={() => setBucket("onlyB")}       label="Only in B"   count={counts.onlyB}      tone="amber" />
+              <Tab on={bucket === "identical"}   onClick={() => setBucket("identical")}   label="Identical"   count={counts.identical}  tone="emerald" />
+            </div>
+            <div className="mt-3 max-h-[60vh] overflow-auto rounded-md border">
+              {renderBucket(report, bucket, rowPad, report.rootA, report.rootB)}
+            </div>
+          </>
         )}
-      </div>
-    </div>
+      </CardContent>
+    </Card>
   );
 }
 

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 TheHolyOneZ
 
 
-use crate::compare::{compare_folders_blocking, CompareOpts, CompareReport};
+use crate::compare::{compare_paths_blocking, CompareOpts, CompareReport};
 use crate::error::CmdResult;
 use crate::jobs;
 use std::path::PathBuf;
@@ -22,7 +22,7 @@ pub async fn compare_folders(
     let app_for_task = app.clone();
     let job_for_task = job.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let report: CompareReport = match compare_folders_blocking(
+        let report: CompareReport = match compare_paths_blocking(
             &PathBuf::from(a),
             &PathBuf::from(b),
             &opts,
@@ -53,6 +53,7 @@ pub async fn compare_folders(
         job_for_task.files_done.store(
             (report.identical.len()
                 + report.differ.len()
+                + report.size_differ.len()
                 + report.only_a.len()
                 + report.only_b.len()) as u64,
             Ordering::Relaxed,

@@ -6,7 +6,7 @@
 
 ### Fast, fully offline file hashing for everyone.
 
-Drag a file in. Get every hash instantly. Verify a download. Compare folders.
+Drag a file in. Get every hash instantly. Verify a download. Compare files or folders.
 Find duplicates and reclaim space — safely.
 
 <p>
@@ -28,7 +28,7 @@ Find duplicates and reclaim space — safely.
 
 - ✅ **Make sure a download isn't corrupted or tampered with**
 - 🔍 **Spot duplicate files eating up your disk space**
-- 📁 **Compare two folders to see if anything changed**
+- 📁 **Compare two files or two folders to see if anything changed**
 - 📋 **Read or generate `SHASUMS` files** like the ones published by Ubuntu, Debian, VLC, and most open-source projects
 
 You don't need to know what a "hash" is to use it. Just drop a file in the window and ZHashCheck shows you the answer.
@@ -54,7 +54,7 @@ You don't need to know what a "hash" is to use it. Just drop a file in the windo
   </tr>
   <tr>
     <td><strong>Compare</strong></td>
-    <td>Point at two folders. ZHashCheck hashes both trees and shows you exactly which files are identical, which differ, and which exist on only one side.</td>
+    <td>Drop two files or two folders together or one at a time. Comparison starts when both sides are filled. Files can have different names. Folders and macOS packages are matched by relative path, with separate lists for changed files and files found on only one side.</td>
   </tr>
   <tr>
     <td><strong>Duplicates</strong></td>
@@ -73,6 +73,8 @@ You don't need to know what a "hash" is to use it. Just drop a file in the windo
     <td>Project info, links, license, and credits.</td>
   </tr>
 </table>
+
+On macOS, select one or two files or folders in Finder and choose **Services → Compare with ZHashCheck**. If you start with one item, drop the second into Compare or use the service again. Selecting both at once starts the comparison immediately.
 
 ---
 
