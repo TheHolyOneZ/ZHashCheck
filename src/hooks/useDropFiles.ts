@@ -1,35 +1,24 @@
-// Copyright (c) 2026 TheHolyOneZ
-
 import { useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
-
 export function useDropFiles(onDrop: (paths: string[]) => void) {
   const [over, setOver] = useState(false);
-
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    (async () => {
-      const wv = getCurrentWebview();
-      const u = await wv.onDragDropEvent((e) => {
-        switch (e.payload.type) {
-          case "enter":
-          case "over":
-            setOver(true);
-            break;
-          case "drop":
-            setOver(false);
-            onDrop(e.payload.paths);
-            break;
-          case "leave":
-            setOver(false);
-            break;
-        }
+    let active = true;
+    let listener: Promise<() => void>;
+    try {
+      listener = getCurrentWebview().onDragDropEvent(({ payload }) => {
+        if (!active) return;
+        setOver(payload.type === "enter" || payload.type === "over");
+        if (payload.type === "drop") onDrop(payload.paths);
       });
-      unlisten = u;
-    })();
-    return () => { unlisten?.(); };
+    } catch {
+      return undefined;
+    }
+    return () => {
+      active = false;
+      void listener.then((off) => off()).catch(() => undefined);
+    };
   }, [onDrop]);
-
   return { over };
 }

@@ -1,74 +1,105 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
 import type { Config } from "tailwindcss";
 
 const config: Config = {
-  darkMode: "class",
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
+    colors: {
+      transparent: "transparent",
+      current: "currentColor",
+      inherit: "inherit",
+      sunken: "var(--sunken)",
+      ground: "var(--ground)",
+      panel: "var(--panel)",
+      raised: "var(--raised)",
+      line: {
+        1: "var(--line-1)",
+        2: "var(--line-2)",
+        3: "var(--line-3)",
+      },
+      text: {
+        1: "var(--text-1)",
+        2: "var(--text-2)",
+        3: "var(--text-3)",
+        4: "var(--text-4)",
+      },
+      accent: {
+        DEFAULT: "var(--accent)",
+        ink: "var(--accent-ink)",
+        text: "var(--accent-text)",
+        soft: "var(--accent-soft)",
+        line: "var(--accent-line)",
+        hover: "var(--accent-hover)",
+        press: "var(--accent-press)",
+      },
+      pass: { DEFAULT: "var(--pass)", soft: "var(--pass-soft)" },
+      fail: { DEFAULT: "var(--fail)", soft: "var(--fail-soft)", line: "var(--fail-line)" },
+      warn: { DEFAULT: "var(--warn)", soft: "var(--warn-soft)" },
+      close: { DEFAULT: "var(--close)", press: "var(--close-press)", glyph: "var(--close-glyph)" },
+      hover: "var(--hover)",
+      press: "var(--press)",
+      scrim: "var(--scrim)",
+    },
+    fontFamily: {
+      ui: ["var(--font-ui)"],
+      data: ["var(--font-data)"],
+    },
+    fontSize: {
+      "2xs": ["11px", { lineHeight: "15px" }],
+      xs: ["12px", { lineHeight: "17px" }],
+      sm: ["13px", { lineHeight: "19px" }],
+      md: ["15px", { lineHeight: "21px" }],
+      lg: ["18px", { lineHeight: "24px" }],
+      xl: ["24px", { lineHeight: "30px" }],
+    },
+    fontWeight: {
+      normal: "450",
+      medium: "550",
+      semibold: "600",
+      bold: "650",
+    },
+    borderRadius: {
+      none: "0",
+      xs: "var(--radius-xs)",
+      sm: "var(--radius-sm)",
+      md: "var(--radius-md)",
+      lg: "var(--radius-lg)",
+      full: "9999px",
+    },
+    boxShadow: {
+      none: "none",
+      pop: "var(--shadow-pop)",
+      lift: "var(--shadow-lift)",
+      thumb: "var(--shadow-thumb)",
+    },
+    transitionProperty: {
+      none: "none",
+      colors: "color, background-color, border-color, box-shadow, fill, stroke, opacity",
+      opacity: "opacity",
+      transform: "transform",
+      shadow: "box-shadow",
+      width: "width",
+    },
+    transitionDuration: {
+      DEFAULT: "var(--dur-ui)",
+      tap: "var(--dur-tap)",
+      ui: "var(--dur-ui)",
+      move: "var(--dur-move)",
+      view: "var(--dur-view)",
+    },
+    transitionTimingFunction: {
+      DEFAULT: "var(--ease-settle)",
+      settle: "var(--ease-settle)",
+      exit: "var(--ease-exit)",
+      stamp: "var(--ease-stamp)",
+    },
     extend: {
-      fontFamily: {
-        sans: [
-          "Inter",
-          "ui-sans-serif",
-          "system-ui",
-          "-apple-system",
-          "Segoe UI",
-          "Roboto",
-          "sans-serif",
-        ],
-        mono: [
-          "JetBrains Mono",
-          "ui-monospace",
-          "SFMono-Regular",
-          "Menlo",
-          "Consolas",
-          "monospace",
-        ],
+      width: {
+        sidebar: "var(--sidebar-w)",
+        rail: "var(--rail-w)",
       },
-      colors: {
-        border: "hsl(var(--border))",
-        input: "hsl(var(--input))",
-        ring: "hsl(var(--ring))",
-        background: "hsl(var(--background))",
-        foreground: "hsl(var(--foreground))",
-        muted: {
-          DEFAULT: "hsl(var(--muted))",
-          foreground: "hsl(var(--muted-foreground))",
-        },
-        accent: {
-          DEFAULT: "hsl(var(--accent))",
-          foreground: "hsl(var(--accent-foreground))",
-        },
-        card: {
-          DEFAULT: "hsl(var(--card))",
-          foreground: "hsl(var(--card-foreground))",
-        },
-        popover: {
-          DEFAULT: "hsl(var(--popover))",
-          foreground: "hsl(var(--popover-foreground))",
-        },
-        primary: {
-          DEFAULT: "hsl(var(--primary))",
-          foreground: "hsl(var(--primary-foreground))",
-        },
-        success: "hsl(var(--success))",
-        warning: "hsl(var(--warning))",
-        danger: "hsl(var(--danger))",
-      },
-      borderRadius: {
-        lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
-      },
-      keyframes: {
-        "fade-in": { from: { opacity: "0" }, to: { opacity: "1" } },
-        pulse: {
-          "0%, 100%": { opacity: "1" },
-          "50%": { opacity: "0.5" },
-        },
-      },
-      animation: {
-        "fade-in": "fade-in 140ms ease-out",
+      height: {
+        titlebar: "var(--titlebar-h)",
+        statusbar: "var(--statusbar-h)",
       },
     },
   },

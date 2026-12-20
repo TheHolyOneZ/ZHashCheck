@@ -1,14 +1,16 @@
-// Copyright (c) 2026 TheHolyOneZ
-
 import { forwardRef, type InputHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
-export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
-  ({ className, ...props }, ref) => (
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { data?: boolean }>(
+  ({ className, data = false, ...props }, ref) => (
     <input
       ref={ref}
+      spellCheck={false}
+      autoCorrect="off"
+      autoCapitalize="off"
       className={cn(
-        "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+        "well h-8 w-full min-w-0 rounded-sm px-2.5 text-sm text-text-1 placeholder:text-text-4 disabled:cursor-not-allowed disabled:opacity-50",
+        data && "data text-[12px]",
         className,
       )}
       {...props}

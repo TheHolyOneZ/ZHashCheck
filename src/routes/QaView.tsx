@@ -1,10 +1,9 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-
 import { useCallback, useState } from "react";
-import { CheckCircle2, XCircle, Loader2, Circle, FlaskConical } from "lucide-react";
+import { listen } from "@tauri-apps/api/event";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Seal } from "@/components/Seal";
+import { ViewHeader } from "@/components/layout";
+import { cn } from "@/lib/utils";
 import {
   cancelJob,
   compareFolders,
@@ -15,8 +14,6 @@ import {
   hashFiles,
   hashText,
   moveToTrash,
-  onCompareReport,
-  onDedupReport,
   onJobFileDone,
   qaCleanup,
   qaSetup,
@@ -29,15 +26,15 @@ import { errMsg } from "@/lib/format";
 import type { QaWorkspace } from "@/bindings/QaWorkspace";
 import type { CompareReport } from "@/bindings/CompareReport";
 import type { DedupReport } from "@/bindings/DedupReport";
+import type { ChecksumFileReport } from "@/bindings/ChecksumFileReport";
+import type { PasteVerify } from "@/bindings/PasteVerify";
 import type { ExportEntry } from "@/bindings/ExportEntry";
-
 
 const SHA256_EMPTY =
   "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const SHA256_HELLO_NL =
   "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03";
 const MD5_HELLO_NL = "b1946ac92492d2347c6235b4d2611184";
-
 
 type Status = "pending" | "running" | "pass" | "fail" | "error";
 
@@ -53,9 +50,7 @@ interface TestCase {
   run: (ws: QaWorkspace) => Promise<string>;
 }
 
-
 interface PreListen<T> {
-
 
   wait(jobId: string, timeoutMs?: number): Promise<T>;
 
@@ -96,74 +91,44 @@ function preListenFileDone(): Promise<PreListen<JobFileDone>> {
   }));
 }
 
-function preListenCompareReport(): Promise<PreListen<CompareReport>> {
-  const buffered: Array<{ id: string; r: CompareReport }> = [];
-  let target: { id: string; resolve: (r: CompareReport) => void } | null = null;
-  return onCompareReport((id, r) => {
+function preListenReport<T>(event: string): Promise<PreListen<T>> {
+  const buffered: Array<{ id: string; r: T }> = [];
+  let target: { id: string; resolve: (r: T) => void } | null = null;
+  return listen<{ id: string; report: T }>(event, (e) => {
+    const { id, report } = e.payload;
     if (target && id === target.id) {
       const t = target;
       target = null;
-      t.resolve(r);
+      t.resolve(report);
     } else {
-      buffered.push({ id, r });
+      buffered.push({ id, r: report });
     }
   }).then((unlisten) => ({
     wait(jobId, timeoutMs = 30_000) {
       const hit = buffered.findIndex((b) => b.id === jobId);
-      if (hit >= 0) return Promise.resolve(buffered.splice(hit, 1)[0]!.r);
-      return new Promise<CompareReport>((resolve, reject) => {
-        target = { id: jobId, resolve };
+      if (hit >= 0) {
+        unlisten();
+        return Promise.resolve(buffered.splice(hit, 1)[0]!.r);
+      }
+      return new Promise<T>((resolve, reject) => {
         const timer = setTimeout(() => {
           target = null;
           unlisten();
-          reject(new Error("timeout waiting for compare:report"));
+          reject(new Error(`timeout waiting for ${event}`));
         }, timeoutMs);
-        const origResolve = resolve;
-        target.resolve = (r) => {
-          clearTimeout(timer);
-          unlisten();
-          origResolve(r);
+        target = {
+          id: jobId,
+          resolve: (r) => {
+            clearTimeout(timer);
+            unlisten();
+            resolve(r);
+          },
         };
       });
     },
     cancel: unlisten,
   }));
 }
-
-function preListenDedupReport(): Promise<PreListen<DedupReport>> {
-  const buffered: Array<{ id: string; r: DedupReport }> = [];
-  let target: { id: string; resolve: (r: DedupReport) => void } | null = null;
-  return onDedupReport((id, r) => {
-    if (target && id === target.id) {
-      const t = target;
-      target = null;
-      t.resolve(r);
-    } else {
-      buffered.push({ id, r });
-    }
-  }).then((unlisten) => ({
-    wait(jobId, timeoutMs = 30_000) {
-      const hit = buffered.findIndex((b) => b.id === jobId);
-      if (hit >= 0) return Promise.resolve(buffered.splice(hit, 1)[0]!.r);
-      return new Promise<DedupReport>((resolve, reject) => {
-        target = { id: jobId, resolve };
-        const timer = setTimeout(() => {
-          target = null;
-          unlisten();
-          reject(new Error("timeout waiting for dedup:report"));
-        }, timeoutMs);
-        const origResolve = resolve;
-        target.resolve = (r) => {
-          clearTimeout(timer);
-          unlisten();
-          origResolve(r);
-        };
-      });
-    },
-    cancel: unlisten,
-  }));
-}
-
 
 function expectNoFileDone(jobId: string, noMoreMs = 500): Promise<JobFileDone | null> {
   return new Promise((resolve) => {
@@ -199,11 +164,10 @@ function shortBytes(n: number | bigint): string {
   return `${(v / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-
 const TESTS: TestCase[] = [
 
   {
-    name: "hash_text empty → SHA-256 vector",
+    name: "hash_text empty: SHA-256 vector",
     run: async () => {
       const out = await hashText("", ["sha256"]);
       const got = out.sha256;
@@ -213,7 +177,7 @@ const TESTS: TestCase[] = [
   },
 
   {
-    name: 'hash_text "hello\\n" → SHA-256 / MD5 / BLAKE3 vectors',
+    name: 'hash_text "hello\\n": SHA-256 / MD5 / BLAKE3 vectors',
     run: async () => {
       const out = await hashText("hello\n", ["sha256", "md5", "blake3"]);
       if (out.sha256 !== SHA256_HELLO_NL) throw new Error(`sha256 mismatch: ${out.sha256}`);
@@ -271,7 +235,6 @@ const TESTS: TestCase[] = [
     name: "hash_files(<dir>) expands directory",
     run: async (ws) => {
 
-
       const w = await preListenFileDone();
       const id = await hashFiles([ws.root], ["xxh3-64"]);
       const ev = await w.wait(id);
@@ -285,29 +248,29 @@ const TESTS: TestCase[] = [
     run: async (ws) => {
       const id = await hashFiles([ws.bigTxt], ["sha512", "sha3-512"]);
 
-
       await cancelJob(id);
       const ev = await expectNoFileDone(id, 500);
-
 
       return ev === null ? "cancelled cleanly (no late event)" : "completed before cancel (race, OK)";
     },
   },
 
   {
-    name: "verify_paste(hello.txt, correct SHA-256) → pass",
+    name: "verify_paste(hello.txt, correct SHA-256): pass",
     run: async (ws) => {
-      const r = await verifyPaste(ws.helloTxt, SHA256_HELLO_NL, "sha256");
+      const w = await preListenReport<PasteVerify>("paste:report");
+      const r = await w.wait(await verifyPaste(ws.helloTxt, SHA256_HELLO_NL, "sha256"));
       if (r.outcome !== "pass") throw new Error(`outcome ${r.outcome}: ${r.computed}`);
       return `pass (${head(r.computed)})`;
     },
   },
 
   {
-    name: "verify_paste(hello.txt, wrong SHA-256) → fail",
+    name: "verify_paste(hello.txt, wrong SHA-256): fail",
     run: async (ws) => {
       const zeros = "0".repeat(64);
-      const r = await verifyPaste(ws.helloTxt, zeros, "sha256");
+      const w = await preListenReport<PasteVerify>("paste:report");
+      const r = await w.wait(await verifyPaste(ws.helloTxt, zeros, "sha256"));
       if (r.outcome !== "fail")
         throw new Error(`expected fail, got ${r.outcome} (${r.computed})`);
       return `fail (got ${head(r.computed)})`;
@@ -318,13 +281,10 @@ const TESTS: TestCase[] = [
     name: "verify_paste(missing file) errors out",
     run: async (ws) => {
 
-
       const missing = ws.helloTxt + ".definitely-missing-suffix";
       try {
-        const r = await verifyPaste(missing, SHA256_HELLO_NL, "sha256");
-
-        if (r.outcome === "missing") return "returned missing";
-        throw new Error(`unexpected success: outcome ${r.outcome}`);
+        const id = await verifyPaste(missing, SHA256_HELLO_NL, "sha256");
+        throw new Error(`unexpected job ${id}`);
       } catch (e) {
         return `errored as expected: ${head(errMsg(e), 32)}`;
       }
@@ -332,9 +292,12 @@ const TESTS: TestCase[] = [
   },
 
   {
-    name: "verify_checksum_file(SHASUMS.sha256) → 2 pass / 0 fail / 0 missing",
+    name: "verify_checksum_file(SHASUMS.sha256): 2 pass / 0 fail / 0 missing",
     run: async (ws) => {
-      const r = await verifyChecksumFile(ws.checksumSha256, ws.root);
+      const w = await preListenReport<ChecksumFileReport>("verify:report");
+      const start = await verifyChecksumFile(ws.checksumSha256, ws.root);
+      if (!start.jobId) throw new Error(`entries outside the root: ${start.outside.join(", ")}`);
+      const r = await w.wait(start.jobId);
       if (r.passed !== 2 || r.failed !== 0 || r.missing !== 0)
         throw new Error(`got passed=${r.passed} failed=${r.failed} missing=${r.missing}`);
       return `2 entries pass`;
@@ -344,7 +307,7 @@ const TESTS: TestCase[] = [
   {
     name: "compare_folders(compare_a, compare_b) classifies entries",
     run: async (ws) => {
-      const w = await preListenCompareReport();
+      const w = await preListenReport<CompareReport>("compare:report");
       const id = await compareFolders(ws.compareA, ws.compareB);
       const r = await w.wait(id);
       const hasIdentical = r.identical.some((e) => e.rel.endsWith("same.txt"));
@@ -364,7 +327,7 @@ const TESTS: TestCase[] = [
   {
     name: "find_duplicates(root) groups the three dup files",
     run: async (ws) => {
-      const w = await preListenDedupReport();
+      const w = await preListenReport<DedupReport>("dedup:report");
       const id = await findDuplicates([ws.root]);
       const r = await w.wait(id);
       const dupPaths = new Set([ws.dupA, ws.dupB, ws.dupC]);
@@ -387,7 +350,6 @@ const TESTS: TestCase[] = [
         }
       }
 
-
       const sizeEach = Number(target.sizeEach);
       const got = Number(target.wastedBytes);
       const expectedWaste = 2 * sizeEach;
@@ -405,7 +367,6 @@ const TESTS: TestCase[] = [
       if (r.trashed !== 1 || r.failed !== 0)
         throw new Error(`trashed=${r.trashed} failed=${r.failed}`);
 
-
       const id = await hashFiles([ws.trashTarget], ["sha256"]);
       const ev = await expectNoFileDone(id, 600);
       if (ev !== null) throw new Error("file still exists after trash");
@@ -414,7 +375,7 @@ const TESTS: TestCase[] = [
   },
 
   {
-    name: "export_results(sha256sum) renders hello entry",
+    name: "export_results(gnu) renders hello entry",
     run: async (ws) => {
       const entries: ExportEntry[] = [
         {
@@ -423,7 +384,7 @@ const TESTS: TestCase[] = [
           hashes: { sha256: SHA256_HELLO_NL },
         },
       ];
-      const text = await exportResults(entries, "sha256sum", "sha256");
+      const { text } = await exportResults(entries, "gnu", "sha256");
       if (!text.startsWith(SHA256_HELLO_NL.slice(0, 6)))
         throw new Error(`unexpected prefix: ${head(text, 16)}`);
       if (!text.includes("hello.txt"))
@@ -442,7 +403,7 @@ const TESTS: TestCase[] = [
           hashes: { sha256: SHA256_HELLO_NL },
         },
       ];
-      const text = await exportResults(entries, "json", null);
+      const { text } = await exportResults(entries, "json", null);
       try {
         const parsed = JSON.parse(text);
         if (!Array.isArray(parsed)) throw new Error("JSON root not an array");
@@ -465,10 +426,9 @@ const TESTS: TestCase[] = [
   },
 
   {
-    name: "set_settings → get_settings round-trips theme",
+    name: "set_settings: get_settings round-trips theme",
     run: async () => {
       const orig = await getSettings();
-
 
       const next = orig.theme === "dark" ? "light" : "dark";
       try {
@@ -476,7 +436,7 @@ const TESTS: TestCase[] = [
         const after = await getSettings();
         if (after.theme !== next)
           throw new Error(`expected theme=${next}, got ${after.theme}`);
-        return `theme ${orig.theme} → ${next} round-trip OK`;
+        return `theme ${orig.theme}: ${next} round-trip OK`;
       } finally {
 
         await setSettings(orig).catch(() => {});
@@ -502,13 +462,12 @@ const TESTS: TestCase[] = [
   },
 ];
 
-
 function StatusIcon({ s }: { s: Status }) {
-  if (s === "pass") return <CheckCircle2 className="h-4 w-4 text-emerald-500" />;
-  if (s === "fail") return <XCircle className="h-4 w-4 text-rose-500" />;
-  if (s === "error") return <XCircle className="h-4 w-4 text-amber-500" />;
-  if (s === "running") return <Loader2 className="h-4 w-4 animate-spin text-sky-500" />;
-  return <Circle className="h-4 w-4 text-muted-foreground/40" />;
+  if (s === "pass") return <Seal verdict="pass" size={16} />;
+  if (s === "fail") return <Seal verdict="fail" size={16} />;
+  if (s === "error") return <Seal verdict="error" size={16} />;
+  if (s === "running") return <Seal verdict="busy" size={16} className="animate-spin" />;
+  return <Seal verdict="missing" size={16} className="opacity-40" />;
 }
 
 export function QaView() {
@@ -575,89 +534,58 @@ export function QaView() {
     setSummary({ passed, total: TESTS.length });
     setRunning(false);
 
-
     setWorkspace(null);
   }, [update]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-        <h1 className="text-sm font-semibold">QA</h1>
-        <span className="ml-3 text-xs text-muted-foreground">
-          Runs every backend command against a fresh temp workspace and asserts known-good results. Use this after upgrading or if something feels off. Workspace is cleaned up automatically when the run finishes.
-        </span>
-      </header>
-
-      <div className="min-h-0 flex-1 overflow-auto p-4">
-        <Card>
-          <CardHeader className="flex-row items-center justify-between space-y-0">
-            <CardTitle>Smoke test</CardTitle>
-            <div className="flex items-center gap-3">
-              {summary && (
-                <span
-                  className={
-                    "text-[12px] font-medium " +
-                    (summary.passed === summary.total
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-rose-600 dark:text-rose-400")
-                  }
-                >
-                  {summary.passed} / {summary.total} passed
-                </span>
-              )}
-              <Button onClick={runAll} disabled={running} size="sm">
-                {running ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <FlaskConical className="h-4 w-4" />
-                )}
-                {running ? "Running…" : "Run all tests"}
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {workspace && (
-              <div className="rounded-md border bg-muted/30 px-3 py-2 text-[11px]">
-                <span className="text-muted-foreground">workspace </span>
-                <code className="font-mono break-all">{workspace}</code>
-              </div>
+      <ViewHeader
+        title="Self-test"
+        note="Runs every backend command against a fresh temp folder. Development builds only."
+        actions={
+          <>
+            {summary && (
+              <span className={cn("mr-2 text-sm font-medium", summary.passed === summary.total ? "text-pass" : "text-fail")}>
+                {summary.passed} of {summary.total} passed
+              </span>
             )}
-            <div className="overflow-hidden rounded-md border">
-              {rows.map((r, i) => (
-                <div
-                  key={i}
-                  className="flex items-start gap-3 border-b px-3 py-2 text-[12px] last:border-0"
-                >
-                  <div className="mt-0.5">
-                    <StatusIcon s={r.status} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline gap-2">
-                      <span className="font-medium text-foreground">{r.name}</span>
-                      {r.durationMs != null && (
-                        <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
-                          {r.durationMs} ms
-                        </span>
-                      )}
-                    </div>
-                    {r.message && (
-                      <div
-                        className={
-                          "mt-0.5 font-mono text-[11px] " +
-                          (r.status === "fail" || r.status === "error"
-                            ? "text-rose-600 dark:text-rose-400"
-                            : "text-muted-foreground")
-                        }
-                      >
-                        {r.message}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
+            <Button variant="primary" onClick={runAll} disabled={running}>
+              {running ? "Running" : "Run all tests"}
+            </Button>
+          </>
+        }
+      />
+      <div className="min-h-0 flex-1 overflow-auto">
+        {workspace && (
+          <div className="px-5 py-2 text-xs text-text-3 hairline-b">
+            Workspace <code className="data selectable break-all text-text-2">{workspace}</code>
+          </div>
+        )}
+        {rows.map((r, i) => (
+          <div key={i} className="flex items-start gap-3 px-5 py-2 hairline-b">
+            <div className="mt-0.5">
+              <StatusIcon s={r.status} />
             </div>
-          </CardContent>
-        </Card>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline gap-2">
+                <span className="text-sm font-medium">{r.name}</span>
+                {r.durationMs != null && (
+                  <span className="data ml-auto shrink-0 text-[11px] text-text-3">{r.durationMs} ms</span>
+                )}
+              </div>
+              {r.message && (
+                <div
+                  className={cn(
+                    "data selectable mt-0.5 text-[11px]",
+                    r.status === "fail" || r.status === "error" ? "text-fail" : "text-text-3",
+                  )}
+                >
+                  {r.message}
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );

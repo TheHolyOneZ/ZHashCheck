@@ -1,298 +1,190 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-import { useEffect, useMemo, useState } from "react";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { toast } from "sonner";
-import { Copy as CopyIcon, Trash2, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { findDuplicates, moveToTrash, onDedupReport, onJobError } from "@/lib/ipc";
-import { errMsg, formatBytes, truncateHash } from "@/lib/format";
+import { Checkbox } from "@/components/ui/switch";
+import { Ridge, HexShort } from "@/components/Fingerprint";
+import { EmptyState, Notice, ViewHeader } from "@/components/layout";
+import { IconAddFolder, IconClose, IconDuplicates, IconTrash } from "@/components/icons";
+import { useDupesStore, selectionBytes } from "@/store/dupes";
+import { useDensity } from "@/store/ui";
+import { formatBytes, plural } from "@/lib/format";
+import { copyText } from "@/lib/clipboard";
 import { useContextMenu } from "@/hooks/useContextMenu";
-import { useUiStore } from "@/store/ui";
-import type { DedupReport } from "@/bindings/DedupReport";
+import { cn } from "@/lib/utils";
 import type { DuplicateGroup } from "@/bindings/DuplicateGroup";
 import type { DuplicateFile } from "@/bindings/DuplicateFile";
+import type { MenuEntry } from "@/store/contextMenu";
 
-export function DuplicatesView() {
-  const density = useUiStore((s) => s.density);
-  const rowPad = density === "compact" ? "px-3 py-1" : "px-3 py-1.5";
-  const [roots, setRoots] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [report, setReport] = useState<DedupReport | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    const unsubs: Array<Promise<() => void>> = [];
-    unsubs.push(onDedupReport((_id, r) => {
-      setReport(r);
-      setBusy(false);
-    }));
-
-
-    unsubs.push(onJobError((e) => {
-      if (e.path) return;
-      setBusy(false);
-      toast.error(e.message);
-    }));
-    return () => { unsubs.forEach((p) => p.then((un) => un()).catch(() => {})); };
-  }, []);
-
-  async function addRoot() {
-    const p = await openDialog({ directory: true });
-    if (typeof p === "string" && !roots.includes(p)) {
-      setRoots([...roots, p]);
-    }
-  }
-
-  async function run() {
-    if (!roots.length) {
-      toast.error("Pick at least one folder.");
-      return;
-    }
-    setBusy(true);
-    setReport(null);
-    setSelected(new Set());
-    try {
-      await findDuplicates(roots, null);
-    } catch (e) {
-      setBusy(false);
-      toast.error(errMsg(e));
-    }
-  }
-
-  function toggle(path: string) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
-  }
-
-  function selectAllButFirstPerGroup() {
-    if (!report) return;
-    const s = new Set<string>();
-    for (const g of report.groups) {
-      g.files.slice(1).forEach((f) => s.add(f.path));
-    }
-    setSelected(s);
-  }
-
-  async function trashSelected() {
-    if (!selected.size) return;
-    const paths = Array.from(selected);
-    try {
-      const r = await moveToTrash(paths);
-      toast.success(`Sent ${r.trashed} to trash${r.failed ? ` · ${r.failed} failed` : ""}`);
-
-      if (report) {
-        const trashedOk = new Set(r.items.filter((i) => i.ok).map((i) => i.path));
-        setReport({
-          ...report,
-          groups: report.groups
-            .map((g) => ({ ...g, files: g.files.filter((f) => !trashedOk.has(f.path)) }))
-            .filter((g) => g.files.length > 1),
-        });
-        setSelected(new Set());
-      }
-    } catch (e) {
-      toast.error(errMsg(e));
-    }
-  }
-
-  const totalWasted = useMemo(() => report ? Number(report.totalWastedBytes) : 0, [report]);
-
-  async function copy(text: string, label: string) {
-    try {
-      await writeText(text);
-      toast.success(`${label} copied`);
-    } catch (e) {
-      toast.error(`Copy failed: ${errMsg(e)}`);
-    }
-  }
-
-  async function trashOne(path: string) {
-    try {
-      const r = await moveToTrash([path]);
-      toast.success(`Sent ${r.trashed} to trash${r.failed ? ` · ${r.failed} failed` : ""}`);
-      if (report) {
-        const ok = new Set(r.items.filter((i) => i.ok).map((i) => i.path));
-        setReport({
-          ...report,
-          groups: report.groups
-            .map((g) => ({ ...g, files: g.files.filter((f) => !ok.has(f.path)) }))
-            .filter((g) => g.files.length > 1),
-        });
-        setSelected((prev) => {
-          const next = new Set(prev);
-          next.delete(path);
-          return next;
-        });
-      }
-    } catch (e) {
-      toast.error(errMsg(e));
-    }
-  }
-
-  function buildFileMenu(g: DuplicateGroup, f: DuplicateFile) {
-    const isSelected = selected.has(f.path);
-    const others = g.files.filter((x) => x.path !== f.path).map((x) => x.path);
-    return [
-      { label: "Copy path", onSelect: () => copy(f.path, "Path") },
-      { label: "Copy hash", onSelect: () => copy(g.hash, "Hash") },
-      { type: "separator" as const },
-      {
-        label: isSelected ? "Deselect" : "Select for trash",
-        onSelect: () => toggle(f.path),
-      },
-      {
-        label: "Select all others in group",
-        disabled: !others.length,
-        onSelect: () => {
-          setSelected((prev) => {
-            const next = new Set(prev);
-            others.forEach((p) => next.add(p));
-            return next;
-          });
-        },
-      },
-      { type: "separator" as const },
-      { label: "Send to trash", danger: true, onSelect: () => trashOne(f.path) },
+function FileRow({ g, f, pad }: { g: DuplicateGroup; f: DuplicateFile; pad: string }) {
+  const selected = useDupesStore((s) => s.selected.has(f.path));
+  const { toggle, keepOnly, trashOne } = useDupesStore.getState();
+  const onContextMenu = useContextMenu(() => {
+    const items: MenuEntry[] = [
+      { label: "Copy path", onSelect: () => void copyText(f.path, "Path") },
+      { label: "Copy hash", onSelect: () => void copyText(g.hash, "Hash") },
+      { type: "separator" },
+      { label: selected ? "Clear selection" : "Select for the Trash", onSelect: () => toggle(f.path) },
+      { label: "Keep this copy, select the others", onSelect: () => keepOnly(g, f.path) },
+      { type: "separator" },
+      { label: "Move to Trash", danger: true, note: "The other copies stay", onSelect: () => void trashOne(f.path) },
     ];
-  }
-
+    return items;
+  });
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-        <h1 className="text-sm font-semibold">Duplicates</h1>
-        <span className="ml-3 text-xs text-muted-foreground">
-          Find identical files across folders, then bulk-trash the extras.
-        </span>
-        <div className="ml-auto flex items-center gap-1.5">
-          {selected.size > 0 && (
-            <Button size="sm" variant="danger" onClick={trashSelected}>
-              <Trash2 className="h-4 w-4" /> Trash {selected.size}
-            </Button>
-          )}
-        </div>
-      </header>
-
-      <div className="shrink-0 border-b px-4 py-2 text-[11px] text-muted-foreground">
-        Files are grouped by size first, then a fast quick-check (xxh3) splits unlikely matches, and only the survivors get a full BLAKE3 hash. Selected files go to the OS trash — never permanently deleted.
-      </div>
-
-      <div className="space-y-4 overflow-auto p-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>Folders to scan</CardTitle>
-            <p className="text-[11px] text-muted-foreground">
-              Pick one or more folders to dedupe across. Subfolders are included.
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <div className="space-y-1">
-              {roots.map((r) => (
-                <div key={r} className="flex items-center gap-2 rounded-md border px-2 py-1 text-xs">
-                  <span className="flex-1 truncate font-mono" title={r}>{r}</span>
-                  <button
-                    onClick={() => setRoots(roots.filter((x) => x !== r))}
-                    className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                    aria-label="Remove"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-            <div className="flex gap-2">
-              <Button size="sm" variant="outline" onClick={addRoot}>
-                <Plus className="h-4 w-4" /> Add folder
-              </Button>
-              <Button size="sm" onClick={run} disabled={busy}>
-                <CopyIcon className="h-4 w-4" /> {busy ? "Scanning…" : "Find duplicates"}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        {report && (
-          <Card>
-            <CardHeader>
-              <CardTitle>
-                {report.groups.length} group{report.groups.length === 1 ? "" : "s"} · {formatBytes(totalWasted)} reclaimable
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="space-y-1">
-                <Button size="sm" variant="outline" onClick={selectAllButFirstPerGroup}>
-                  Select all but first per group
-                </Button>
-                <p className="text-[11px] text-muted-foreground">
-                  Keeps the first file in each group and selects the rest for trashing.
-                </p>
-              </div>
-              <div className="space-y-3">
-                {report.groups.map((g) => (
-                  <div key={g.hash} className="rounded-md border">
-                    <div className="flex items-center gap-2 border-b px-3 py-1.5 text-[11px] text-muted-foreground">
-                      <code className="font-mono">{truncateHash(g.hash)}</code>
-                      <span>· {g.files.length} files · {formatBytes(Number(g.sizeEach))} each · {formatBytes(Number(g.wastedBytes))} wasted</span>
-                    </div>
-                    {g.files.map((f) => (
-                      <DupRow
-                        key={f.path}
-                        g={g}
-                        f={f}
-                        selected={selected.has(f.path)}
-                        onToggle={() => toggle(f.path)}
-                        className={`flex cursor-pointer items-center gap-2 border-b text-[12px] last:border-0 hover:bg-accent/30 ${rowPad}`}
-                        buildMenu={buildFileMenu}
-                      />
-                    ))}
-                  </div>
-                ))}
-                {!report.groups.length && (
-                  <div className="rounded-md border p-6 text-center text-xs text-muted-foreground">
-                    No duplicates found in {Number(report.totalFilesScanned).toLocaleString()} files.
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        )}
-      </div>
+    <div
+      onClick={() => toggle(f.path)}
+      onContextMenu={onContextMenu}
+      className={cn(
+        "flex min-w-0 cursor-default items-center gap-3 transition-colors duration-tap",
+        pad,
+        selected ? "bg-accent-soft" : "hover:bg-hover",
+      )}
+    >
+      <Checkbox checked={selected} onChange={() => toggle(f.path)} label={`Select ${f.path}`} />
+      <span className={cn("data min-w-0 flex-1 truncate text-[12.5px]", selected ? "text-text-1" : "text-text-2")} title={f.path}>
+        {f.path}
+      </span>
+      {selected && <span className="shrink-0 text-xs font-medium text-fail">To Trash</span>}
     </div>
   );
 }
 
-function DupRow({
-  g,
-  f,
-  selected,
-  onToggle,
-  className,
-  buildMenu,
-}: {
-  g: DuplicateGroup;
-  f: DuplicateFile;
-  selected: boolean;
-  onToggle: () => void;
-  className: string;
-  buildMenu: (g: DuplicateGroup, f: DuplicateFile) => ReturnType<Parameters<typeof useContextMenu>[0]>;
-}) {
-  const onContextMenu = useContextMenu(() => buildMenu(g, f));
+function Group({ g, pad }: { g: DuplicateGroup; pad: string }) {
   return (
-    <label className={className} onContextMenu={onContextMenu}>
-      <input
-        type="checkbox"
-        checked={selected}
-        onChange={onToggle}
-        className="accent-primary"
+    <div className="pb-1 hairline-b">
+      <div className="flex min-w-0 items-center gap-3 px-5 pb-1 pt-3">
+        <Ridge hex={g.hash} />
+        <HexShort hex={g.hash} head={8} tail={4} className="data text-[11px] text-text-3" />
+        <span className="min-w-0 flex-1 truncate text-xs text-text-3">
+          {plural(g.files.length, "copy", "copies")} of {formatBytes(g.sizeEach)}
+        </span>
+        <span className="data shrink-0 text-[11px] text-text-2">{formatBytes(g.wastedBytes)} extra</span>
+      </div>
+      {g.files.map((f) => (
+        <FileRow key={f.path} g={g} f={f} pad={pad} />
+      ))}
+    </div>
+  );
+}
+
+export function DuplicatesView() {
+  const s = useDupesStore();
+  const density = useDensity();
+  const pad = density === "compact" ? "px-5 py-1" : "px-5 py-1.5";
+  const n = s.selected.size;
+  const r = s.report;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <ViewHeader
+        title="Duplicates"
+        note="Copies go to the Trash, never deleted for good."
+        actions={
+          n > 0 && (
+            <Button
+              variant="danger"
+              icon={<IconTrash />}
+              className="shadow-[inset_0_0_0_1px_var(--fail-line)]"
+              onClick={() => void s.trashSelected()}
+            >
+              Move {plural(n, "file")} to Trash
+            </Button>
+          )
+        }
       />
-      <span className="flex-1 truncate font-mono" title={f.path}>{f.path}</span>
-      <span className="text-[10px] text-muted-foreground">{formatBytes(Number(f.size))}</span>
-    </label>
+
+      <div className="cq shrink-0 px-5 py-4 hairline-b">
+        <div className="mb-2 flex items-baseline gap-3">
+          <h2 className="text-md font-semibold">Folders to scan</h2>
+          <span className="cq-wide text-sm text-text-3">Subfolders are included. Same size first, then a quick check, then BLAKE3.</span>
+        </div>
+        {s.roots.length > 0 && (
+          <div className="mb-3">
+            {s.roots.map((root) => (
+              <div key={root} className="group flex min-w-0 items-center gap-2 py-1 hairline-b">
+                <span className="data min-w-0 flex-1 truncate text-[12.5px]" title={root}>
+                  {root}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-6 w-6"
+                  icon={<IconClose size={14} />}
+                  aria-label={`Stop scanning ${root}`}
+                  title="Remove from the list"
+                  disabled={s.busy}
+                  onClick={() => s.removeRoot(root)}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" size="md" icon={<IconAddFolder />} disabled={s.busy} onClick={() => void s.addRoot()}>
+            Add folder
+          </Button>
+          {s.busy ? (
+            <Button variant="secondary" size="md" kbd={["esc"]} onClick={s.cancel}>
+              Cancel
+            </Button>
+          ) : (
+            <Button variant="primary" size="md" icon={<IconDuplicates />} disabled={!s.roots.length} onClick={() => void s.run()}>
+              Find duplicates
+            </Button>
+          )}
+          {s.busy && <span className="text-sm text-text-3">Scanning. Progress shows at the bottom.</span>}
+        </div>
+        {s.error && <Notice className="mt-3">{s.error}</Notice>}
+        {s.notice && <Notice tone="plain" className="mt-3">{s.notice}</Notice>}
+      </div>
+
+      {r ? (
+        <>
+          <div className="cq flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3 hairline-b">
+            <span className="text-md font-semibold">
+              {r.groups.length ? `${plural(r.groups.length, "group")}, ${formatBytes(r.totalWastedBytes)} to reclaim` : "No duplicates"}
+            </span>
+            <span className="cq-wide text-sm text-text-3">
+              {plural(r.totalFilesScanned, "file")} scanned
+              {r.linkedSkipped > 0 && `, ${plural(r.linkedSkipped, "hard link")} counted once`}
+            </span>
+            <span className="flex-1" />
+            {r.groups.length > 0 && (
+              <>
+                <Button variant="quiet" onClick={s.selectExtras} title="Keeps the first file of each group">
+                  Select all but the first
+                </Button>
+                {n > 0 && (
+                  <Button variant="quiet" onClick={s.clearSelection}>
+                    Clear selection
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto">
+            {r.groups.length ? (
+              r.groups.map((g) => <Group key={g.hash} g={g} pad={pad} />)
+            ) : (
+              <EmptyState icon={IconDuplicates} title="Every file is unique">
+                No two files in these folders have the same content.
+              </EmptyState>
+            )}
+          </div>
+          {n > 0 && (
+            <div className="flex shrink-0 items-center gap-3 px-5 py-2 text-sm hairline-t">
+              <span className="text-text-2">
+                {plural(n, "file")} selected, <span className="data text-[12px]">{formatBytes(selectionBytes(r, s.selected))}</span>
+              </span>
+              <span className="cq-wide text-text-3">One copy of each group always stays.</span>
+            </div>
+          )}
+        </>
+      ) : (
+        !s.busy && (
+          <EmptyState icon={IconDuplicates} title="Find files you have more than once">
+            Add one or more folders, or drop them on the window. Nothing is moved until you pick files and confirm.
+          </EmptyState>
+        )
+      )}
+    </div>
   );
 }

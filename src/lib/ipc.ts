@@ -1,6 +1,3 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { Algo } from "@/bindings/Algo";
@@ -15,12 +12,15 @@ import type { DedupReport } from "@/bindings/DedupReport";
 import type { TrashReport } from "@/bindings/TrashReport";
 import type { ExportEntry } from "@/bindings/ExportEntry";
 import type { ExportFormat } from "@/bindings/ExportFormat";
+import type { ExportOutput } from "@/bindings/ExportOutput";
 import type { Settings } from "@/bindings/Settings";
 import type { HistoryEntry } from "@/bindings/HistoryEntry";
 import type { QaWorkspace } from "@/bindings/QaWorkspace";
+import type { ScanPrefs } from "@/bindings/ScanPrefs";
+import type { VerifyStart } from "@/bindings/VerifyStart";
 
-export async function hashFiles(paths: string[], algos: Algo[]): Promise<string> {
-  return invoke<string>("hash_files", { paths, algos });
+export async function hashFiles(paths: string[], algos: Algo[], scan: ScanPrefs | null = null): Promise<string> {
+  return invoke<string>("hash_files", { paths, algos, scan });
 }
 
 export async function hashText(text: string, algos: Algo[]): Promise<Record<Algo, string>> {
@@ -31,15 +31,16 @@ export async function cancelJob(id: string): Promise<void> {
   return invoke("cancel_job", { id });
 }
 
-export async function verifyPaste(path: string, hash: string, algo: Algo | null): Promise<PasteVerify> {
-  return invoke("verify_paste", { path, hash, algo });
+export async function verifyPaste(path: string, hash: string, algo: Algo | null): Promise<string> {
+  return invoke<string>("verify_paste", { path, hash, algo });
 }
 
 export async function verifyChecksumFile(
   checksumPath: string,
   rootDir: string | null = null,
-): Promise<ChecksumFileReport> {
-  return invoke("verify_checksum_file", { checksumPath, rootDir });
+  allowOutside = false,
+): Promise<VerifyStart> {
+  return invoke("verify_checksum_file", { checksumPath, rootDir, allowOutside });
 }
 
 export async function compareFolders(a: string, b: string, opts?: CompareOpts | null): Promise<string> {
@@ -58,7 +59,7 @@ export async function exportResults(
   entries: ExportEntry[],
   format: ExportFormat,
   algo: Algo | null = null,
-): Promise<string> {
+): Promise<ExportOutput> {
   return invoke("export_results", { entries, format, algo });
 }
 
@@ -68,8 +69,8 @@ export async function getSettings(): Promise<Settings> {
 export async function setSettings(settings: Settings): Promise<void> {
   return invoke("set_settings", { settings });
 }
-export async function getHistory(limit = 200, offset = 0): Promise<HistoryEntry[]> {
-  return invoke("get_history", { limit, offset });
+export async function getHistory(limit = 200, offset = 0, query: string | null = null): Promise<HistoryEntry[]> {
+  return invoke("get_history", { limit, offset, query });
 }
 export async function clearHistory(): Promise<void> {
   return invoke("clear_history");
@@ -82,6 +83,9 @@ export async function qaCleanup(dir: string): Promise<void> {
   return invoke("qa_cleanup", { dir });
 }
 
+export async function openExternal(url: string): Promise<void> {
+  return invoke("open_external", { url });
+}
 
 export interface JobFileDone {
   id: string;
@@ -96,6 +100,12 @@ export interface JobDoneEvent {
   filesDone: number;
   bytesDone: number;
   tookMs: number;
+  cancelled: boolean;
+}
+
+export interface Reported<T> {
+  id: string;
+  report: T;
 }
 
 export function onJobProgress(cb: (p: JobProgress) => void): Promise<UnlistenFn> {
@@ -110,18 +120,15 @@ export function onJobError(cb: (e: JobError) => void): Promise<UnlistenFn> {
 export function onJobDone(cb: (e: JobDoneEvent) => void): Promise<UnlistenFn> {
   return listen<JobDoneEvent>("job:done", (e) => cb(e.payload));
 }
-
 export function onCompareReport(cb: (id: string, r: CompareReport) => void): Promise<UnlistenFn> {
-  return listen<{ id: string; report: CompareReport }>("compare:report", (e) =>
-    cb(e.payload.id, e.payload.report),
-  );
+  return listen<Reported<CompareReport>>("compare:report", (e) => cb(e.payload.id, e.payload.report));
 }
 export function onDedupReport(cb: (id: string, r: DedupReport) => void): Promise<UnlistenFn> {
-  return listen<{ id: string; report: DedupReport }>("dedup:report", (e) =>
-    cb(e.payload.id, e.payload.report),
-  );
+  return listen<Reported<DedupReport>>("dedup:report", (e) => cb(e.payload.id, e.payload.report));
 }
-
-export async function openExternal(url: string): Promise<void> {
-  return invoke("open_external", { url });
+export function onVerifyReport(cb: (id: string, r: ChecksumFileReport) => void): Promise<UnlistenFn> {
+  return listen<Reported<ChecksumFileReport>>("verify:report", (e) => cb(e.payload.id, e.payload.report));
+}
+export function onPasteReport(cb: (id: string, r: PasteVerify) => void): Promise<UnlistenFn> {
+  return listen<Reported<PasteVerify>>("paste:report", (e) => cb(e.payload.id, e.payload.report));
 }

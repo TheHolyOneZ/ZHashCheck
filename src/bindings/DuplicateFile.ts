@@ -1,3 +1,3 @@
 
 
-export type DuplicateFile = { path: string, size: bigint, };
+export type DuplicateFile = { path: string, size: number, };

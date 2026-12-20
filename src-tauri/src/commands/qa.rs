@@ -1,6 +1,3 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-
 use crate::error::{AppError, CmdResult};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -36,9 +33,20 @@ fn to_string(p: &Path) -> String {
     p.display().to_string()
 }
 
+fn dev_only() -> CmdResult<()> {
+    if cfg!(debug_assertions) {
+        Ok(())
+    } else {
+        Err(AppError {
+            kind: "error".into(),
+            message: "The self-test only runs in development builds.".into(),
+        })
+    }
+}
+
 #[tauri::command]
 pub fn qa_setup() -> CmdResult<QaWorkspace> {
-
+    dev_only()?;
 
     let unique = format!(
         "zhashcheck-qa-{}",
@@ -50,7 +58,6 @@ pub fn qa_setup() -> CmdResult<QaWorkspace> {
     let root = std::env::temp_dir().join(unique);
     std::fs::create_dir_all(&root).map_err(AppError::from)?;
 
-
     let hello_txt = root.join("hello.txt");
     write_file(&hello_txt, b"hello\n").map_err(AppError::from)?;
 
@@ -61,7 +68,6 @@ pub fn qa_setup() -> CmdResult<QaWorkspace> {
     let big_bytes = vec![b'A'; 1024 * 1024];
     write_file(&big_txt, &big_bytes).map_err(AppError::from)?;
 
-
     let dup_body: Vec<u8> = b"duplicate content".repeat(100);
     let dup_a = root.join("dup1").join("dup_a.bin");
     let dup_b = root.join("dup2").join("dup_b.bin");
@@ -70,14 +76,12 @@ pub fn qa_setup() -> CmdResult<QaWorkspace> {
     write_file(&dup_b, &dup_body).map_err(AppError::from)?;
     write_file(&dup_c, &dup_body).map_err(AppError::from)?;
 
-
     let unique_in_dup = root.join("dup1").join("unique.bin");
     write_file(
         &unique_in_dup,
         &b"this content is unique in the workspace".repeat(50),
     )
     .map_err(AppError::from)?;
-
 
     let compare_a = root.join("compare_a");
     let compare_b = root.join("compare_b");
@@ -88,13 +92,11 @@ pub fn qa_setup() -> CmdResult<QaWorkspace> {
     write_file(&compare_a.join("only_a.txt"), b"only A").map_err(AppError::from)?;
     write_file(&compare_b.join("only_b.txt"), b"only B").map_err(AppError::from)?;
 
-
     let hello_hex = hex::encode(Sha256::digest(b"hello\n"));
     let empty_hex = hex::encode(Sha256::digest(b""));
     let checksum_sha256 = root.join("SHASUMS.sha256");
     let checksum_body = format!("{hello_hex}  hello.txt\n{empty_hex}  empty.txt\n");
     write_file(&checksum_sha256, checksum_body.as_bytes()).map_err(AppError::from)?;
-
 
     let trash_target = root.join("trash_me.bin");
     write_file(&trash_target, b"will be trashed").map_err(AppError::from)?;
@@ -117,18 +119,27 @@ pub fn qa_setup() -> CmdResult<QaWorkspace> {
 
 #[tauri::command]
 pub fn qa_cleanup(dir: String) -> CmdResult<()> {
+    dev_only()?;
     let p = PathBuf::from(&dir);
-
 
     let looks_like_workspace = p
         .file_name()
         .and_then(|n| n.to_str())
         .map(|n| n.starts_with("zhashcheck-qa-"))
         .unwrap_or(false);
-    if !looks_like_workspace {
+    let temp = std::env::temp_dir()
+        .canonicalize()
+        .unwrap_or_else(|_| std::env::temp_dir());
+    let inside_temp = p
+        .canonicalize()
+        .map(|real| real.parent() == Some(temp.as_path()))
+        .unwrap_or(false);
+    if !looks_like_workspace || !inside_temp {
         return Err(AppError {
             kind: "error".into(),
-            message: format!("refusing to cleanup non-QA directory: {dir}"),
+            message: format!(
+                "Refusing to remove {dir}: it is not a self-test folder in the temp directory."
+            ),
         });
     }
 

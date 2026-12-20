@@ -1,244 +1,275 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-import { useEffect, useState } from "react";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { toast } from "sonner";
-import { FolderOpen, GitCompareArrows } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { compareFolders, onCompareReport, onJobError } from "@/lib/ipc";
-import { errMsg, formatBytes } from "@/lib/format";
+import { Segmented, type SegmentOption } from "@/components/ui/segmented";
+import { HashCell } from "@/components/HashCell";
+import { Seal } from "@/components/Seal";
+import { EmptyState, Notice, ViewHeader } from "@/components/layout";
+import { IconCompare, IconFile, IconFolder, IconSwap } from "@/components/icons";
+import { useCompareStore, differenceCount, type Side } from "@/store/compare";
+import { useDensity } from "@/store/ui";
+import { baseName, formatBytes, plural } from "@/lib/format";
+import { copyText } from "@/lib/clipboard";
 import { useContextMenu } from "@/hooks/useContextMenu";
-import { useUiStore } from "@/store/ui";
+import { cn } from "@/lib/utils";
 import type { CompareReport } from "@/bindings/CompareReport";
+import type { MenuEntry } from "@/store/contextMenu";
 
-type Bucket = "identical" | "differ" | "sizeDiffer" | "onlyA" | "onlyB";
+type Bucket = "differ" | "sizeDiffer" | "onlyA" | "onlyB" | "identical" | "errors";
 
-export function CompareView() {
-  const density = useUiStore((s) => s.density);
-  const rowPad = density === "compact" ? "px-2 py-1" : "px-2 py-1.5";
-  const [a, setA] = useState("");
-  const [b, setB] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [report, setReport] = useState<CompareReport | null>(null);
-  const [bucket, setBucket] = useState<Bucket>("differ");
+function joinPath(root: string, rel: string) {
+  if (!rel) return root;
+  const sep = root.includes("\\") && !root.includes("/") ? "\\" : "/";
+  return `${root.endsWith(sep) ? root.slice(0, -1) : root}${sep}${rel}`;
+}
 
-  useEffect(() => {
-    const unsubs: Array<Promise<() => void>> = [];
-    unsubs.push(onCompareReport((_id, r) => {
-      setReport(r);
-      setBusy(false);
-    }));
+function SideInput({ side }: { side: Side }) {
+  const value = useCompareStore((s) => s[side]);
+  const setSide = useCompareStore((s) => s.setSide);
+  const pick = useCompareStore((s) => s.pick);
+  const run = useCompareStore((s) => s.run);
+  const label = side.toUpperCase();
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <label htmlFor={`side-${side}`} className="data w-4 shrink-0 text-center text-[12px] font-semibold text-text-3">
+        {label}
+      </label>
+      <Input
+        id={`side-${side}`}
+        data
+        value={value}
+        title={value}
+        onChange={(e) => setSide(side, e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") void run();
+        }}
+        placeholder={side === "a" ? "/mnt/backup/photos" : "/home/you/Photos"}
+      />
+      <Button variant="secondary" size="md" icon={<IconFile />} labelClassName="cq-label" onClick={() => void pick(side, false)} title={`Pick a file for ${label}`}>
+        File
+      </Button>
+      <Button variant="secondary" size="md" icon={<IconFolder />} labelClassName="cq-label" onClick={() => void pick(side, true)} title={`Pick a folder for ${label}`}>
+        Folder
+      </Button>
+    </div>
+  );
+}
 
+function Row({
+  path,
+  meta,
+  side,
+  report,
+  pad,
+  message,
+}: {
+  path: string;
+  meta?: string;
+  side: "a" | "b" | "both";
+  report: CompareReport;
+  pad: string;
+  message?: string;
+}) {
+  const onContextMenu = useContextMenu(() => {
+    const items: MenuEntry[] = [{ label: "Copy relative path", onSelect: () => void copyText(path, "Path") }];
+    if (side !== "b") items.push({ label: "Copy full path in A", onSelect: () => void copyText(joinPath(report.rootA, path), "Path") });
+    if (side !== "a") items.push({ label: "Copy full path in B", onSelect: () => void copyText(joinPath(report.rootB, path), "Path") });
+    return items;
+  });
+  return (
+    <div className={cn("flex min-w-0 items-baseline gap-3 hairline-b", pad)} onContextMenu={onContextMenu}>
+      {message != null && (
+        <span className="data w-4 shrink-0 text-center text-[11px] font-semibold text-text-3">{side.toUpperCase()}</span>
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="data block truncate text-[12.5px] text-text-1" title={path}>
+          {path || "(the file itself)"}
+        </span>
+        {message && <span className="selectable block truncate text-sm text-warn">{message}</span>}
+      </span>
+      {meta && <span className="data shrink-0 text-[11px] text-text-3">{meta}</span>}
+    </div>
+  );
+}
 
-    unsubs.push(onJobError((e) => {
-      if (e.path) return;
-      setBusy(false);
-      toast.error(e.message);
-    }));
-    return () => { unsubs.forEach((p) => p.then((un) => un()).catch(() => {})); };
-  }, []);
-
-  async function pickA() {
-    const p = await openDialog({ directory: true });
-    if (typeof p === "string") setA(p);
+function SingleFileResult({ report }: { report: CompareReport }) {
+  const pair = report.identical[0] ?? report.differ[0] ?? report.sizeDiffer[0];
+  const same = report.identical.length > 0;
+  const sizeDiffers = report.sizeDiffer.length > 0;
+  if (!pair) {
+    return (
+      <div className="space-y-2">
+        {report.errors.map((e) => (
+          <Notice key={e.side}>
+            {e.side.toUpperCase()}: {e.message}
+          </Notice>
+        ))}
+      </div>
+    );
   }
-  async function pickB() {
-    const p = await openDialog({ directory: true });
-    if (typeof p === "string") setB(p);
-  }
+  return (
+    <div>
+      <div className="flex items-center gap-4">
+        <Seal verdict={same ? "pass" : "fail"} size={48} stamp />
+        <div className="min-w-0">
+          <div className={cn("text-lg font-bold", same ? "text-pass" : "text-fail")}>
+            {same ? "Same content" : sizeDiffers ? "Different sizes" : "Different content"}
+          </div>
+          <div className="text-sm text-text-2">
+            {same
+              ? `${baseName(report.rootA)} and ${baseName(report.rootB)} are byte for byte the same.`
+              : sizeDiffers
+                ? "The sizes differ, so the files can't be the same. Nothing was read."
+                : "Same size, but the bytes differ."}
+          </div>
+        </div>
+      </div>
+      <div className="cq mt-5 space-y-3">
+        {(["a", "b"] as const).map((side) => {
+          const hex = side === "a" ? pair.hashA : pair.hashB;
+          const size = side === "a" ? pair.sizeA : pair.sizeB;
+          const root = side === "a" ? report.rootA : report.rootB;
+          return (
+            <div key={side} className="min-w-0">
+              <div className="flex items-baseline gap-3">
+                <span className="data w-4 text-center text-[12px] font-semibold text-text-3">{side.toUpperCase()}</span>
+                <span className="data min-w-0 flex-1 truncate text-[12.5px]" title={root}>
+                  {root}
+                </span>
+                <span className="data shrink-0 text-[11px] text-text-3">{size.toLocaleString()} bytes</span>
+              </div>
+              {hex && <HashCell algo={report.algo} hex={hex} className="mt-1 pl-7" />}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
-  async function run() {
-    if (!a || !b) {
-      toast.error("Pick two folders to compare.");
-      return;
-    }
-    setBusy(true);
-    setReport(null);
-    try {
-      await compareFolders(a, b, null);
-    } catch (e) {
-      setBusy(false);
-      toast.error(errMsg(e));
-    }
-  }
-
-  const counts = report ? {
-    identical: report.identical.length,
+function FolderResult({ report }: { report: CompareReport }) {
+  const density = useDensity();
+  const pad = density === "compact" ? "px-5 py-1" : "px-5 py-2";
+  const counts: Record<Bucket, number> = {
     differ: report.differ.length,
     sizeDiffer: report.sizeDiffer.length,
     onlyA: report.onlyA.length,
     onlyB: report.onlyB.length,
-  } : null;
+    identical: report.identical.length,
+    errors: report.errors.length,
+  };
+  const firstNonEmpty = (["differ", "sizeDiffer", "onlyA", "onlyB", "errors"] as Bucket[]).find((b) => counts[b] > 0) ?? "identical";
+  const [bucket, setBucket] = useState<Bucket>(firstNonEmpty);
+  useEffect(() => setBucket(firstNonEmpty), [report, firstNonEmpty]);
 
+  const options: SegmentOption<Bucket>[] = [
+    { value: "differ", label: "Changed", count: counts.differ, tone: "fail", title: "Same path and size, different content" },
+    { value: "sizeDiffer", label: "Size differs", count: counts.sizeDiffer, tone: "fail" },
+    { value: "onlyA", label: "Only in A", count: counts.onlyA, tone: "warn" },
+    { value: "onlyB", label: "Only in B", count: counts.onlyB, tone: "warn" },
+    { value: "identical", label: "Same", count: counts.identical, tone: "pass" },
+    ...(counts.errors ? [{ value: "errors" as Bucket, label: "Unreadable", count: counts.errors, tone: "warn" as const }] : []),
+  ];
+
+  const rows = useMemo(() => {
+    switch (bucket) {
+      case "onlyA":
+        return report.onlyA.map((e) => <Row key={e.rel} path={e.rel} meta={formatBytes(e.size)} side="a" report={report} pad={pad} />);
+      case "onlyB":
+        return report.onlyB.map((e) => <Row key={e.rel} path={e.rel} meta={formatBytes(e.size)} side="b" report={report} pad={pad} />);
+      case "errors":
+        return report.errors.map((e, i) => (
+          <Row key={`${e.rel}-${e.side}-${i}`} path={e.rel} side={e.side} message={e.message} report={report} pad={pad} />
+        ));
+      default: {
+        const list = bucket === "identical" ? report.identical : bucket === "differ" ? report.differ : report.sizeDiffer;
+        return list.map((e) => (
+          <Row
+            key={e.rel}
+            path={e.rel}
+            meta={e.sizeA === e.sizeB ? formatBytes(e.sizeA) : `${formatBytes(e.sizeA)} in A, ${formatBytes(e.sizeB)} in B`}
+            side="both"
+            report={report}
+            pad={pad}
+          />
+        ));
+      }
+    }
+  }, [bucket, report, pad]);
+
+  const diff = differenceCount(report);
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-        <h1 className="text-sm font-semibold">Compare folders</h1>
-        <span className="ml-3 text-xs text-muted-foreground">
-          Diff two trees by content hash, not by name — catches renames, partial copies, and silent corruption.
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-5 pb-3">
+        <Seal verdict={diff === 0 && !counts.errors ? "pass" : "fail"} size={22} />
+        <span className="text-md font-semibold">
+          {diff === 0 ? "No differences" : `${plural(diff, "difference")}`}
+          {counts.errors > 0 && <span className="text-warn">, {plural(counts.errors, "path")} unreadable</span>}
         </span>
-      </header>
-
-      <div className="space-y-4 overflow-auto p-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>Folders</CardTitle>
-            <p className="text-[11px] text-muted-foreground">
-              We hash every file in both trees and group results into five buckets. Files whose sizes already differ are flagged without being re-read.
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <div className="flex gap-2">
-              <Input value={a} onChange={(e) => setA(e.target.value)} placeholder="Folder A" className="font-mono text-xs" />
-              <Button variant="outline" size="sm" onClick={pickA}><FolderOpen className="h-4 w-4" /></Button>
-            </div>
-            <div className="flex gap-2">
-              <Input value={b} onChange={(e) => setB(e.target.value)} placeholder="Folder B" className="font-mono text-xs" />
-              <Button variant="outline" size="sm" onClick={pickB}><FolderOpen className="h-4 w-4" /></Button>
-            </div>
-            <Button size="sm" onClick={run} disabled={busy}>
-              <GitCompareArrows className="h-4 w-4" /> {busy ? "Comparing…" : "Compare"}
-            </Button>
-          </CardContent>
-        </Card>
-
-        {report && counts && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Results</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="flex flex-wrap gap-1.5">
-                <Tab on={bucket === "differ"}      onClick={() => setBucket("differ")}      label="Differ"      count={counts.differ}     tone="rose" />
-                <Tab on={bucket === "sizeDiffer"}  onClick={() => setBucket("sizeDiffer")}  label="Size differ" count={counts.sizeDiffer} tone="rose" />
-                <Tab on={bucket === "onlyA"}       onClick={() => setBucket("onlyA")}       label="Only in A"   count={counts.onlyA}      tone="amber" />
-                <Tab on={bucket === "onlyB"}       onClick={() => setBucket("onlyB")}       label="Only in B"   count={counts.onlyB}      tone="amber" />
-                <Tab on={bucket === "identical"}   onClick={() => setBucket("identical")}   label="Identical"   count={counts.identical}  tone="emerald" />
-              </div>
-              <div className="mt-3 max-h-[60vh] overflow-auto rounded-md border">
-                {renderBucket(report, bucket, rowPad, a, b)}
-              </div>
-            </CardContent>
-          </Card>
+        <span className="text-sm text-text-3">
+          {plural(counts.identical + counts.differ + counts.sizeDiffer, "path")} in both
+        </span>
+      </div>
+      <div className="shrink-0 overflow-x-auto px-5 pb-3">
+        <Segmented label="Show" value={bucket} onChange={setBucket} options={options} />
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto hairline-t">
+        {rows.length ? (
+          rows
+        ) : (
+          <p className="px-5 py-8 text-center text-sm text-text-3">
+            {bucket === "identical" ? "No file is the same on both sides." : "Nothing here."}
+          </p>
         )}
       </div>
     </div>
   );
 }
 
-function Tab({ on, onClick, label, count, tone }: {
-  on: boolean; onClick: () => void; label: string; count: number;
-  tone: "emerald" | "rose" | "amber";
-}) {
-  const toneCls = {
-    emerald: "text-emerald-700 dark:text-emerald-300 bg-emerald-500/10",
-    rose: "text-rose-700 dark:text-rose-300 bg-rose-500/10",
-    amber: "text-amber-700 dark:text-amber-300 bg-amber-500/10",
-  }[tone];
+export function CompareView() {
+  const s = useCompareStore();
+  const ready = !!s.a && !!s.b;
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={
-        "flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium transition " +
-        (on ? `${toneCls} ring-1 ring-inset ring-current` : "text-muted-foreground hover:text-foreground")
-      }
-    >
-      {label}
-      <span className="rounded bg-background/50 px-1 text-[10px]">{count}</span>
-    </button>
-  );
-}
-
-function renderBucket(r: CompareReport, b: Bucket, rowPad: string, rootA: string, rootB: string) {
-  if (b === "onlyA" || b === "onlyB") {
-    const list = b === "onlyA" ? r.onlyA : r.onlyB;
-    const side: "a" | "b" = b === "onlyA" ? "a" : "b";
-    if (!list.length) return <Empty />;
-    return list.map((e, i) => (
-      <Row
-        key={`${e.rel}-${i}`}
-        path={e.rel}
-        meta={formatBytes(Number(e.size))}
-        rowPad={rowPad}
-        rootA={rootA}
-        rootB={rootB}
-        side={side}
-      />
-    ));
-  }
-  const list = b === "identical" ? r.identical : b === "differ" ? r.differ : r.sizeDiffer;
-  if (!list.length) return <Empty />;
-  return list.map((e, i) => (
-    <Row
-      key={`${e.rel}-${i}`}
-      path={e.rel}
-      meta={`${formatBytes(Number(e.sizeA))} / ${formatBytes(Number(e.sizeB))}`}
-      rowPad={rowPad}
-      rootA={rootA}
-      rootB={rootB}
-      side="both"
-    />
-  ));
-}
-
-function joinPath(root: string, rel: string) {
-  if (!root) return rel;
-  const sep = root.includes("\\") && !root.includes("/") ? "\\" : "/";
-  const trimmed = root.endsWith(sep) ? root.slice(0, -1) : root;
-  return `${trimmed}${sep}${rel}`;
-}
-
-async function copy(text: string, label: string) {
-  try {
-    await writeText(text);
-    toast.success(`${label} copied`);
-  } catch (e) {
-    toast.error(`Copy failed: ${errMsg(e)}`);
-  }
-}
-
-function Row({
-  path,
-  meta,
-  rowPad,
-  rootA,
-  rootB,
-  side,
-}: {
-  path: string;
-  meta: string;
-  rowPad: string;
-  rootA: string;
-  rootB: string;
-  side: "a" | "b" | "both";
-}) {
-  const onContextMenu = useContextMenu(() => {
-    const items: Array<{ label: string; onSelect: () => void } | { type: "separator" }> = [
-      { label: "Copy relative path", onSelect: () => copy(path, "Path") },
-    ];
-    if (side === "a" || side === "both") {
-      items.push({ label: "Copy full path in A", onSelect: () => copy(joinPath(rootA, path), "Path") });
-    }
-    if (side === "b" || side === "both") {
-      items.push({ label: "Copy full path in B", onSelect: () => copy(joinPath(rootB, path), "Path") });
-    }
-    return items;
-  });
-  return (
-    <div
-      className={`flex items-center gap-2 border-b text-[12px] last:border-0 ${rowPad}`}
-      onContextMenu={onContextMenu}
-    >
-      <span className="flex-1 truncate font-mono" title={path}>{path}</span>
-      <span className="text-[10px] text-muted-foreground">{meta}</span>
+    <div className="flex h-full min-h-0 flex-col">
+      <ViewHeader title="Compare" note="Folders are matched by relative path, so a renamed file shows on both sides." />
+      <div className="cq shrink-0 space-y-2 px-5 pb-4 pt-4">
+        <SideInput side="a" />
+        <SideInput side="b" />
+        <div className="flex flex-wrap items-center gap-2 pl-6">
+          {s.busy ? (
+            <Button variant="secondary" size="md" kbd={["esc"]} onClick={s.cancel}>
+              Cancel
+            </Button>
+          ) : (
+            <Button variant="primary" size="md" icon={<IconCompare />} disabled={!ready} onClick={() => void s.run()}>
+              Compare
+            </Button>
+          )}
+          <Button variant="quiet" size="md" icon={<IconSwap />} disabled={s.busy || (!s.a && !s.b)} onClick={s.swap}>
+            Swap
+          </Button>
+          {s.busy && <span className="text-sm text-text-3">Reading both sides. Progress shows at the bottom.</span>}
+        </div>
+        {s.error && <Notice onDismiss={s.clear}>{s.error}</Notice>}
+        {s.notice && <Notice tone="plain" onDismiss={s.clear}>{s.notice}</Notice>}
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col pt-4 hairline-t">
+        {s.report ? (
+          s.report.singleFile ? (
+            <div className="min-h-0 flex-1 overflow-auto px-5 pb-5">
+              <SingleFileResult report={s.report} />
+            </div>
+          ) : (
+            <FolderResult report={s.report} />
+          )
+        ) : (
+          !s.busy && (
+            <EmptyState icon={IconCompare} title="Pick two files or two folders">
+              Drop them on the window together or one at a time. The comparison starts once both sides are filled.
+            </EmptyState>
+          )
+        )}
+      </div>
     </div>
   );
-}
-
-function Empty() {
-  return <div className="p-6 text-center text-xs text-muted-foreground">No entries.</div>;
 }

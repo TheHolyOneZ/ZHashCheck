@@ -1,24 +1,43 @@
-// Copyright (c) 2026 TheHolyOneZ
-
 import { useEffect } from "react";
-import { useUiStore } from "@/store/ui";
+import { useTheme, useUiStore, type Theme } from "@/store/ui";
 
-export function useTheme() {
-  const theme = useUiStore((s) => s.theme);
+const KEY = "zhashcheck.theme";
 
+function resolve(theme: Theme): "light" | "dark" {
+  if (theme === "system") {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  return theme;
+}
+
+export function applyStoredTheme() {
+  let stored: Theme = "system";
+  try {
+    const v = localStorage.getItem(KEY);
+    if (v === "light" || v === "dark" || v === "system") stored = v;
+  } catch {
+    stored = "system";
+  }
+  document.documentElement.dataset.theme = resolve(stored);
+}
+
+export function useApplyTheme() {
+  const theme = useTheme();
+  const loaded = useUiStore((s) => s.settingsLoaded);
   useEffect(() => {
-    const root = document.documentElement;
+    if (!loaded) return undefined;
     const apply = () => {
-      const mql = window.matchMedia("(prefers-color-scheme: dark)");
-      const dark = theme === "dark" || (theme === "system" && mql.matches);
-      root.classList.toggle("dark", dark);
+      document.documentElement.dataset.theme = resolve(theme);
     };
     apply();
-    if (theme === "system") {
-      const mql = window.matchMedia("(prefers-color-scheme: dark)");
-      mql.addEventListener("change", apply);
-      return () => mql.removeEventListener("change", apply);
+    try {
+      localStorage.setItem(KEY, theme);
+    } catch {
+      return undefined;
     }
-    return undefined;
-  }, [theme]);
+    if (theme !== "system") return undefined;
+    const mql = window.matchMedia("(prefers-color-scheme: dark)");
+    mql.addEventListener("change", apply);
+    return () => mql.removeEventListener("change", apply);
+  }, [theme, loaded]);
 }

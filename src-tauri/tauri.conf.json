@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "ZHashCheck",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "org.zhashcheck.app",
   "build": {
     "frontendDist": "../dist",
@@ -21,8 +21,10 @@
         "resizable": true,
         "fullscreen": false,
         "dragDropEnabled": true,
-        "decorations": true,
+        "decorations": false,
         "transparent": false,
+        "shadow": true,
+        "backgroundColor": "#0e1112",
         "center": true
       }
     ],
@@ -34,7 +36,7 @@
     "active": true,
     "category": "Utility",
     "shortDescription": "Fast file hashing, verification, compare and dedup.",
-    "longDescription": "ZHashCheck computes MD5, SHA-1, SHA-256, SHA-512 and BLAKE3 in a single streaming pass. Verify against expected hashes or checksum files, compare two folders by content, and find duplicates safely.",
+    "longDescription": "ZHashCheck reads each file once and computes every algorithm you pick from that single pass: MD5, SHA-1, the SHA-2 and SHA-3 families, BLAKE2, BLAKE3, XXH3 and CRC-32. Verify against expected hashes or checksum files, compare two files or folders by content, and find duplicates safely.",
     "copyright": "ZHashCheck contributors",
     "license": "GPL-3.0-or-later",
     "icon": [
@@ -45,7 +47,7 @@
       "icons/icon.ico",
       "icons/icon.icns"
     ],
-    "targets": ["deb", "rpm", "appimage", "dmg", "msi"],
+    "targets": ["deb", "rpm", "appimage", "dmg", "msi", "nsis"],
     "fileAssociations": [
       {
         "ext": ["sha256", "sha1", "sha512", "sha224", "sha384", "md5", "blake3"],

@@ -1,104 +1,184 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-import { useEffect } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Command } from "cmdk";
+import gsap from "gsap";
+import { NAV } from "@/lib/nav";
+import { dur, ease, motionDuration } from "@/lib/motion";
+import { Kbd } from "@/components/ui/kbd";
 import {
-  Hash,
-  ShieldCheck,
-  GitCompareArrows,
-  Copy as CopyIcon,
-  History,
-  Settings as SettingsIcon,
-  Moon,
-  Sun,
-  Monitor,
-  FlaskConical,
-  Info,
-} from "lucide-react";
-import { useUiStore, type ViewId } from "@/store/ui";
+  IconAddFiles,
+  IconAddFolder,
+  IconChecksum,
+  IconCompare,
+  IconDuplicates,
+  IconExport,
+  IconClose,
+  IconMoon,
+  IconSearch,
+  IconSun,
+  IconSystem,
+  IconTrash,
+  type IconComponent,
+} from "@/components/icons";
+import { useUiStore, type Theme } from "@/store/ui";
+import { useHashStore } from "@/store/hash";
+import { useVerifyStore } from "@/store/verify";
+import { useDupesStore } from "@/store/dupes";
+import { useCompareStore } from "@/store/compare";
+import { useJobsStore } from "@/store/jobs";
+import { requestExport } from "@/store/export";
 
-interface Props {
-  open: boolean;
-  onOpenChange: (v: boolean) => void;
+interface Entry {
+  id: string;
+  label: string;
+  icon: IconComponent;
+  keys?: string[];
+  keywords?: string[];
+  disabled?: boolean;
+  run: () => void;
 }
 
-const VIEW_ITEMS: { id: ViewId; label: string; icon: typeof Hash; hint: string }[] = [
-  { id: "hash",       label: "Go to Hash",       icon: Hash,             hint: "⌘1" },
-  { id: "verify",     label: "Go to Verify",     icon: ShieldCheck,      hint: "⌘2" },
-  { id: "compare",    label: "Go to Compare",    icon: GitCompareArrows, hint: "⌘3" },
-  { id: "duplicates", label: "Go to Duplicates", icon: CopyIcon,         hint: "⌘4" },
-  { id: "history",    label: "Go to History",    icon: History,          hint: "⌘5" },
-  { id: "settings",   label: "Go to Settings",   icon: SettingsIcon,     hint: "⌘6" },
-  { id: "qa",         label: "Go to QA",         icon: FlaskConical,     hint: "⌘7" },
-  { id: "about",      label: "Go to About",      icon: Info,             hint: "⌘8" },
-];
+const GROUP =
+  "[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-text-3";
 
-export function CommandPalette({ open, onOpenChange }: Props) {
+function Row({ entry }: { entry: Entry }) {
+  const Icon = entry.icon;
+  return (
+    <Command.Item
+      value={`${entry.label} ${entry.id}`}
+      keywords={entry.keywords}
+      disabled={entry.disabled}
+      onSelect={entry.run}
+      className="flex min-h-8 cursor-default items-center gap-2.5 rounded-sm px-2.5 text-sm text-text-2 data-[disabled=true]:opacity-45 data-[selected=true]:bg-hover data-[selected=true]:text-text-1"
+    >
+      <Icon className="text-text-3" />
+      <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+      {entry.keys && <Kbd keys={entry.keys} />}
+    </Command.Item>
+  );
+}
+
+function Group({ heading, children }: { heading: string; children: ReactNode }) {
+  return (
+    <Command.Group heading={heading} className={GROUP}>
+      {children}
+    </Command.Group>
+  );
+}
+
+export function CommandPalette() {
+  const open = useUiStore((s) => s.paletteOpen);
+  const setOpen = useUiStore((s) => s.setPaletteOpen);
   const setView = useUiStore((s) => s.setView);
-  const setTheme = useUiStore((s) => s.setTheme);
+  const updateSettings = useUiStore((s) => s.updateSettings);
+  const theme = useUiStore((s) => s.settings.theme);
+  const rows = useHashStore((s) => s.rows.length);
+  const job = useJobsStore((s) => s.order.length > 0);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && open) onOpenChange(false);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onOpenChange]);
+    if (!open || !panelRef.current) return;
+    gsap.fromTo(
+      panelRef.current,
+      { y: -6, opacity: 0 },
+      { y: 0, opacity: 1, duration: motionDuration(dur.ui), ease: ease.settle },
+    );
+  }, [open]);
 
   if (!open) return null;
 
-  function close() { onOpenChange(false); }
-  function go(id: ViewId) { setView(id); close(); }
-  function theme(t: "system" | "light" | "dark") { setTheme(t); close(); }
+  const close = () => setOpen(false);
+  const run = (fn: () => void) => () => {
+    close();
+    fn();
+  };
+
+  const actions: Entry[] = [
+    { id: "add-files", label: "Add files", icon: IconAddFiles, keys: ["mod", "O"], keywords: ["hash", "open"], run: run(() => void useHashStore.getState().pickFiles()) },
+    { id: "add-folder", label: "Add folder", icon: IconAddFolder, keys: ["mod", "shift", "O"], keywords: ["hash", "directory"], run: run(() => void useHashStore.getState().pickFolder()) },
+    { id: "verify-list", label: "Verify a checksum file", icon: IconChecksum, keywords: ["sha256sums", "sums", "check"], run: run(() => void useVerifyStore.getState().pickChecksumAndRun()) },
+    { id: "compare", label: "Compare two files or folders", icon: IconCompare, keywords: ["diff"], run: run(() => { setView("compare"); void useCompareStore.getState().pick(useCompareStore.getState().a ? "b" : "a", true); }) },
+    { id: "dupes", label: "Find duplicates", icon: IconDuplicates, keywords: ["dedupe", "space"], run: run(() => { setView("duplicates"); void useDupesStore.getState().pickAndRun(); }) },
+    { id: "export", label: "Export results", icon: IconExport, disabled: rows === 0, keywords: ["save", "sha256sums"], run: run(() => { setView("hash"); requestExport(); }) },
+    { id: "clear", label: "Clear results", icon: IconTrash, disabled: rows === 0, run: run(() => useHashStore.getState().clear()) },
+    { id: "cancel", label: "Cancel the running job", icon: IconClose, keys: ["esc"], disabled: !job, run: run(() => void useJobsStore.getState().cancel()) },
+  ];
+
+  const themes: { value: Theme; label: string; icon: IconComponent }[] = [
+    { value: "dark", label: "Dark theme", icon: IconMoon },
+    { value: "light", label: "Light theme", icon: IconSun },
+    { value: "system", label: "Match the system theme", icon: IconSystem },
+  ];
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-start justify-center bg-background/70 backdrop-blur-sm pt-[18vh]"
-      onClick={close}
+      className="fixed inset-0 z-[60] flex items-start justify-center bg-scrim px-6 pt-[12vh]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
     >
-      <Command
-        loop
-        onClick={(e) => e.stopPropagation()}
-        className="w-[560px] max-w-[90vw] overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-2xl"
-      >
-        <Command.Input
-          autoFocus
-          placeholder="Type a command…"
-          className="h-12 w-full border-b bg-transparent px-4 text-sm outline-none placeholder:text-muted-foreground"
-        />
-        <Command.List className="max-h-[60vh] overflow-y-auto p-1">
-          <Command.Empty className="p-4 text-center text-sm text-muted-foreground">
-            No results.
-          </Command.Empty>
-
-          <Command.Group heading="Navigation" className="px-2 py-1 text-[11px] uppercase tracking-wider text-muted-foreground">
-            {VIEW_ITEMS.map(({ id, label, icon: Icon, hint }) => (
-              <Command.Item
-                key={id}
-                value={label}
-                onSelect={() => go(id)}
-                className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-sm text-foreground aria-selected:bg-accent aria-selected:text-accent-foreground"
-              >
-                <Icon className="h-4 w-4" />
-                <span className="flex-1">{label}</span>
-                <kbd className="text-[10px] text-muted-foreground">{hint}</kbd>
-              </Command.Item>
-            ))}
-          </Command.Group>
-
-          <Command.Group heading="Theme" className="px-2 py-1 text-[11px] uppercase tracking-wider text-muted-foreground">
-            <Command.Item value="Theme System" onSelect={() => theme("system")} className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-sm aria-selected:bg-accent">
-              <Monitor className="h-4 w-4" /> System theme
-            </Command.Item>
-            <Command.Item value="Theme Light" onSelect={() => theme("light")} className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-sm aria-selected:bg-accent">
-              <Sun className="h-4 w-4" /> Light theme
-            </Command.Item>
-            <Command.Item value="Theme Dark" onSelect={() => theme("dark")} className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-sm aria-selected:bg-accent">
-              <Moon className="h-4 w-4" /> Dark theme
-            </Command.Item>
-          </Command.Group>
-        </Command.List>
-      </Command>
+      <div ref={panelRef} className="w-[600px] max-w-full">
+        <Command
+          loop
+          label="Command palette"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              close();
+            }
+          }}
+          className="overflow-hidden rounded-md bg-raised text-text-1 shadow-lift"
+        >
+          <div className="flex h-11 items-center gap-2.5 px-3.5 hairline-b">
+            <IconSearch className="text-text-3" />
+            <Command.Input
+              autoFocus
+              placeholder="Search or run a command, like verify or theme"
+              className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-text-4 focus-visible:outline-none"
+            />
+          </div>
+          <Command.List className="max-h-[min(60vh,440px)] overflow-y-auto p-1.5">
+            <Command.Empty className="px-3 py-6 text-center text-sm text-text-3">
+              Nothing matches. Try a view name, or words like hash, verify, theme.
+            </Command.Empty>
+            <Group heading="Actions">
+              {actions.map((a) => (
+                <Row key={a.id} entry={a} />
+              ))}
+            </Group>
+            <Group heading="Go to">
+              {NAV.map((n) => (
+                <Row key={n.id} entry={{ id: `go-${n.id}`, label: n.label, icon: n.icon, keys: ["mod", n.key], run: run(() => setView(n.id)) }} />
+              ))}
+            </Group>
+            <Group heading="Theme">
+              {themes.map((t) => (
+                <Row
+                  key={t.value}
+                  entry={{
+                    id: `theme-${t.value}`,
+                    label: theme === t.value ? `${t.label} (current)` : t.label,
+                    icon: t.icon,
+                    run: run(() => updateSettings({ theme: t.value })),
+                  }}
+                />
+              ))}
+            </Group>
+          </Command.List>
+          <div className="flex items-center gap-3 px-3.5 py-2 text-xs text-text-3 hairline-t">
+            <span className="flex items-center gap-1.5">
+              <Kbd keys={["↑"]} />
+              <Kbd keys={["↓"]} /> to move
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Kbd keys={["enter"]} /> to run
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Kbd keys={["esc"]} /> to close
+            </span>
+          </div>
+        </Command>
+      </div>
     </div>
   );
 }

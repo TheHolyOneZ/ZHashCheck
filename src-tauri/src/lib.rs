@@ -1,6 +1,3 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-
 pub mod commands;
 pub mod compare;
 pub mod dedup;
@@ -28,8 +25,17 @@ pub fn run() {
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
-            use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-            use tauri::{Emitter, Manager};
+            if let Ok(path) = persist::db_path_sync(app.handle()) {
+                let threads = persist::read_settings_blocking(&path).and_then(|s| s.thread_count);
+                if let Some(n) = threads.filter(|n| *n > 0) {
+                    if let Err(e) = rayon::ThreadPoolBuilder::new()
+                        .num_threads(n as usize)
+                        .build_global()
+                    {
+                        tracing::warn!("thread pool setup failed: {e}");
+                    }
+                }
+            }
 
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -38,104 +44,19 @@ pub fn run() {
                 }
             });
 
-
-            let h = app.handle();
-            let file_open =
-                MenuItem::with_id(h, "file.open", "Open files…", true, Some("CmdOrCtrl+O"))?;
-            let file_open_folder = MenuItem::with_id(
-                h,
-                "file.open_folder",
-                "Open folder…",
-                true,
-                Some("CmdOrCtrl+Shift+O"),
-            )?;
-
-
             #[cfg(target_os = "macos")]
-            let file_menu = Submenu::with_items(h, "File", true, &[&file_open, &file_open_folder])?;
-            #[cfg(not(target_os = "macos"))]
-            let file_menu = {
-                let file_quit = PredefinedMenuItem::quit(h, Some("Quit"))?;
-                Submenu::with_items(
-                    h,
-                    "File",
-                    true,
-                    &[
-                        &file_open,
-                        &file_open_folder,
-                        &PredefinedMenuItem::separator(h)?,
-                        &file_quit,
-                    ],
-                )?
-            };
-
-            let edit_menu = Submenu::with_items(
-                h,
-                "Edit",
-                true,
-                &[
-                    &PredefinedMenuItem::undo(h, None)?,
-                    &PredefinedMenuItem::redo(h, None)?,
-                    &PredefinedMenuItem::separator(h)?,
-                    &PredefinedMenuItem::cut(h, None)?,
-                    &PredefinedMenuItem::copy(h, None)?,
-                    &PredefinedMenuItem::paste(h, None)?,
-                    &PredefinedMenuItem::select_all(h, None)?,
-                ],
-            )?;
-
-            let view_hash = MenuItem::with_id(h, "view.hash", "Hash", true, Some("CmdOrCtrl+1"))?;
-            let view_verify =
-                MenuItem::with_id(h, "view.verify", "Verify", true, Some("CmdOrCtrl+2"))?;
-            let view_compare =
-                MenuItem::with_id(h, "view.compare", "Compare", true, Some("CmdOrCtrl+3"))?;
-            let view_dup = MenuItem::with_id(
-                h,
-                "view.duplicates",
-                "Duplicates",
-                true,
-                Some("CmdOrCtrl+4"),
-            )?;
-            let view_history =
-                MenuItem::with_id(h, "view.history", "History", true, Some("CmdOrCtrl+5"))?;
-            let view_settings =
-                MenuItem::with_id(h, "view.settings", "Settings", true, Some("CmdOrCtrl+6"))?;
-            let view_qa = MenuItem::with_id(h, "view.qa", "QA", true, Some("CmdOrCtrl+7"))?;
-            let view_menu = Submenu::with_items(
-                h,
-                "View",
-                true,
-                &[
-                    &view_hash,
-                    &view_verify,
-                    &view_compare,
-                    &view_dup,
-                    &view_history,
-                    &PredefinedMenuItem::separator(h)?,
-                    &view_settings,
-                    &view_qa,
-                ],
-            )?;
-
-            let help_about =
-                MenuItem::with_id(h, "help.about", "About ZHashCheck", true, None::<&str>)?;
-            let help_palette = MenuItem::with_id(
-                h,
-                "help.palette",
-                "Command palette",
-                true,
-                Some("CmdOrCtrl+K"),
-            )?;
-
-            #[cfg(target_os = "macos")]
-            let menu = {
-
+            {
+                use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+                use tauri::Emitter;
+                let h = app.handle();
+                let about =
+                    MenuItem::with_id(h, "help.about", "About ZHashCheck", true, None::<&str>)?;
                 let app_menu = Submenu::with_items(
                     h,
                     "ZHashCheck",
                     true,
                     &[
-                        &help_about,
+                        &about,
                         &PredefinedMenuItem::separator(h)?,
                         &PredefinedMenuItem::services(h, None)?,
                         &PredefinedMenuItem::separator(h)?,
@@ -146,43 +67,27 @@ pub fn run() {
                         &PredefinedMenuItem::quit(h, Some("Quit ZHashCheck"))?,
                     ],
                 )?;
-                let help_menu = Submenu::with_items(h, "Help", true, &[&help_palette])?;
-                Menu::with_items(
+                let edit_menu = Submenu::with_items(
                     h,
-                    &[&app_menu, &file_menu, &edit_menu, &view_menu, &help_menu],
-                )?
-            };
-            #[cfg(not(target_os = "macos"))]
-            let menu = {
-                let help_menu =
-                    Submenu::with_items(h, "Help", true, &[&help_palette, &help_about])?;
-                Menu::with_items(h, &[&file_menu, &edit_menu, &view_menu, &help_menu])?
-            };
-            app.set_menu(menu)?;
-
-            app.on_menu_event(move |app, ev| {
-                let id = ev.id().0.as_str();
-                let event = match id {
-                    "view.hash" => Some(("menu:view", "hash")),
-                    "view.verify" => Some(("menu:view", "verify")),
-                    "view.compare" => Some(("menu:view", "compare")),
-                    "view.duplicates" => Some(("menu:view", "duplicates")),
-                    "view.history" => Some(("menu:view", "history")),
-                    "view.settings" => Some(("menu:view", "settings")),
-                    "view.qa" => Some(("menu:view", "qa")),
-                    "file.open" => Some(("menu:action", "open_files")),
-                    "file.open_folder" => Some(("menu:action", "open_folder")),
-                    "help.palette" => Some(("menu:action", "palette")),
-                    "help.about" => Some(("menu:action", "about")),
-                    _ => None,
-                };
-                if let Some((name, payload)) = event {
-                    if let Some(win) = app.get_webview_window("main") {
-                        let _ = win.emit(name, payload);
+                    "Edit",
+                    true,
+                    &[
+                        &PredefinedMenuItem::undo(h, None)?,
+                        &PredefinedMenuItem::redo(h, None)?,
+                        &PredefinedMenuItem::separator(h)?,
+                        &PredefinedMenuItem::cut(h, None)?,
+                        &PredefinedMenuItem::copy(h, None)?,
+                        &PredefinedMenuItem::paste(h, None)?,
+                        &PredefinedMenuItem::select_all(h, None)?,
+                    ],
+                )?;
+                app.set_menu(Menu::with_items(h, &[&app_menu, &edit_menu])?)?;
+                app.on_menu_event(move |app, ev| {
+                    if ev.id().0.as_str() == "help.about" {
+                        let _ = app.emit("menu:action", "about");
                     }
-                }
-            });
-
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

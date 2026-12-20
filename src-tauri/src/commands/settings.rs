@@ -1,6 +1,3 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-
 use crate::error::CmdResult;
 use crate::hashing::Algo;
 use crate::persist;
@@ -50,8 +47,9 @@ pub async fn get_history(
     app: tauri::AppHandle,
     limit: u32,
     offset: u32,
+    query: Option<String>,
 ) -> CmdResult<Vec<persist::HistoryEntry>> {
-    Ok(persist::list_history(&app, limit, offset).await?)
+    Ok(persist::list_history(&app, limit, offset, query).await?)
 }
 
 #[tauri::command]

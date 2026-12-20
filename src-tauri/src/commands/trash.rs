@@ -1,5 +1,3 @@
-// Copyright (c) 2026 TheHolyOneZ
-
 
 use crate::error::CmdResult;
 use serde::Serialize;

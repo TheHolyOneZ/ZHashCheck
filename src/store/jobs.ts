@@ -1,71 +1,121 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-
 import { create } from "zustand";
-import type { Algo } from "@/bindings/Algo";
+import { cancelJob } from "@/lib/ipc";
 
-export interface HashRow {
+export type JobKind = "hash" | "compare" | "dedup" | "verify-file" | "verify-paste";
+
+export interface JobInfo {
   id: string;
-  path: string;
-  bytes: number;
-  hashes: Record<Algo, string>;
-  tookMs: number;
-  copied?: Algo | null;
-  error?: string;
-}
-
-export interface JobsState {
-
-  currentJobId: string | null;
-  setCurrentJobId: (id: string | null) => void;
-
-
+  kind: JobKind;
+  label: string;
+  startedAt: number;
+  stage: string | null;
   filesDone: number;
   filesTotal: number;
   bytesDone: number;
   bytesTotal: number;
   throughputBps: number;
   etaS: number | null;
-  setProgress: (p: Partial<Omit<JobsState, "setProgress" | "reset" | "appendRow" | "rows" | "currentJobId" | "setCurrentJobId" | "setRunning" | "running" | "clearRows">>) => void;
-
-
-  rows: HashRow[];
-  appendRow: (r: HashRow) => void;
-  clearRows: () => void;
-
-  running: boolean;
-  setRunning: (r: boolean) => void;
-
-  reset: () => void;
+  cancelling: boolean;
 }
 
-export const useJobsStore = create<JobsState>((set) => ({
-  currentJobId: null,
-  setCurrentJobId: (currentJobId) => set({ currentJobId }),
+export interface FinishedJob {
+  kind: JobKind;
+  label: string;
+  summary: string;
+  cancelled: boolean;
+  at: number;
+}
 
-  filesDone: 0,
-  filesTotal: 0,
-  bytesDone: 0,
-  bytesTotal: 0,
-  throughputBps: 0,
-  etaS: null,
-  setProgress: (p) => set((s) => ({ ...s, ...p })),
+export interface ProgressPatch {
+  id: string;
+  stage: string | null;
+  filesDone: number;
+  filesTotal: number;
+  bytesDone: number;
+  bytesTotal: number;
+  throughputBps: number;
+  etaS: number | null;
+}
 
-  rows: [],
-  appendRow: (r) => set((s) => ({ rows: [r, ...s.rows] })),
-  clearRows: () => set({ rows: [] }),
+interface JobsState {
+  running: Record<string, JobInfo>;
+  order: string[];
+  last: FinishedJob | null;
+  register: (id: string, kind: JobKind, label: string) => void;
+  progress: (p: ProgressPatch) => void;
+  finish: (id: string, summary: string, cancelled: boolean) => void;
+  kindOf: (id: string) => JobKind | undefined;
+  current: () => JobInfo | null;
+  cancel: (id?: string) => Promise<void>;
+}
 
-  running: false,
-  setRunning: (running) => set({ running }),
+export const useJobsStore = create<JobsState>((set, get) => ({
+  running: {},
+  order: [],
+  last: null,
 
-  reset: () => set({
-    currentJobId: null,
-    filesDone: 0,
-    filesTotal: 0,
-    bytesDone: 0,
-    bytesTotal: 0,
-    throughputBps: 0,
-    etaS: null,
-    running: false,
-  }),
+  register: (id, kind, label) =>
+    set((s) => ({
+      running: {
+        ...s.running,
+        [id]: {
+          id,
+          kind,
+          label,
+          startedAt: Date.now(),
+          stage: null,
+          filesDone: 0,
+          filesTotal: 0,
+          bytesDone: 0,
+          bytesTotal: 0,
+          throughputBps: 0,
+          etaS: null,
+          cancelling: false,
+        },
+      },
+      order: [...s.order.filter((x) => x !== id), id],
+    })),
+
+  progress: (p) =>
+    set((s) => {
+      const cur = s.running[p.id];
+      if (!cur) return s;
+      return { running: { ...s.running, [p.id]: { ...cur, ...p } } };
+    }),
+
+  finish: (id, summary, cancelled) =>
+    set((s) => {
+      const cur = s.running[id];
+      if (!cur) return s;
+      const running = { ...s.running };
+      delete running[id];
+      return {
+        running,
+        order: s.order.filter((x) => x !== id),
+        last: { kind: cur.kind, label: cur.label, summary, cancelled, at: Date.now() },
+      };
+    }),
+
+  kindOf: (id) => get().running[id]?.kind,
+
+  current: () => {
+    const { order, running } = get();
+    const id = order[order.length - 1];
+    return id ? running[id] ?? null : null;
+  },
+
+  cancel: async (id) => {
+    const target = id ?? get().order[get().order.length - 1];
+    if (!target) return;
+    set((s) => {
+      const cur = s.running[target];
+      if (!cur) return s;
+      return { running: { ...s.running, [target]: { ...cur, cancelling: true } } };
+    });
+    try {
+      await cancelJob(target);
+    } catch {
+      return;
+    }
+  },
 }));

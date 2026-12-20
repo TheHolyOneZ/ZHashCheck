@@ -1,6 +1,3 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-
 mod algos;
 mod stream;
 
@@ -11,13 +8,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use ts_rs::TS;
 
-
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct FileHashes {
-
     pub hashes: BTreeMap<Algo, String>,
+    #[ts(type = "number")]
     pub bytes: u64,
+    #[ts(type = "number")]
     pub took_ms: u64,
 }

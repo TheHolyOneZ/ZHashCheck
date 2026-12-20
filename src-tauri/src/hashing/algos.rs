@@ -1,6 +1,3 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-
 use blake2::{
     digest::{Update, VariableOutput},
     Blake2bVar, Blake2sVar,
@@ -16,7 +13,6 @@ use std::str::FromStr;
 use ts_rs::TS;
 use xxhash_rust::xxh3::{Xxh3, Xxh3Builder};
 
-
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/bindings/")]
 #[serde(rename_all = "kebab-case")]
@@ -30,6 +26,7 @@ pub enum Algo {
     Sha3_256,
     Sha3_512,
     Blake2b256,
+    Blake2b512,
     Blake2s256,
     Blake3,
     Xxh3_64,
@@ -38,7 +35,6 @@ pub enum Algo {
 }
 
 impl Algo {
-
     pub const fn hex_len(self) -> usize {
         match self {
             Algo::Crc32 => 8,
@@ -51,20 +47,17 @@ impl Algo {
                 64
             }
             Algo::Sha384 => 96,
-            Algo::Sha512 | Algo::Sha3_512 => 128,
+            Algo::Sha512 | Algo::Sha3_512 | Algo::Blake2b512 => 128,
         }
     }
-
 
     pub const fn cryptographic(self) -> bool {
         !matches!(self, Algo::Crc32 | Algo::Xxh3_64 | Algo::Xxh3_128)
     }
 
-
     pub const fn legacy(self) -> bool {
         matches!(self, Algo::Md5 | Algo::Sha1)
     }
-
 
     pub fn from_hex_len(n: usize) -> Vec<Algo> {
         match n {
@@ -81,11 +74,10 @@ impl Algo {
                 Algo::Blake3,
             ],
             96 => vec![Algo::Sha384],
-            128 => vec![Algo::Sha512, Algo::Sha3_512],
+            128 => vec![Algo::Sha512, Algo::Sha3_512, Algo::Blake2b512],
             _ => vec![],
         }
     }
-
 
     pub const fn display(self) -> &'static str {
         match self {
@@ -98,10 +90,11 @@ impl Algo {
             Algo::Sha3_256 => "SHA3-256",
             Algo::Sha3_512 => "SHA3-512",
             Algo::Blake2b256 => "BLAKE2b-256",
+            Algo::Blake2b512 => "BLAKE2b-512",
             Algo::Blake2s256 => "BLAKE2s-256",
             Algo::Blake3 => "BLAKE3",
-            Algo::Xxh3_64 => "xxh3-64",
-            Algo::Xxh3_128 => "xxh3-128",
+            Algo::Xxh3_64 => "XXH3-64",
+            Algo::Xxh3_128 => "XXH3-128",
             Algo::Crc32 => "CRC32",
         }
     }
@@ -125,7 +118,10 @@ impl FromStr for Algo {
             "sha512" | "sha-512" => Algo::Sha512,
             "sha3-256" | "sha3_256" | "sha-3-256" => Algo::Sha3_256,
             "sha3-512" | "sha3_512" | "sha-3-512" => Algo::Sha3_512,
-            "blake2b" | "blake2b256" | "blake2b-256" => Algo::Blake2b256,
+            "blake2b256" | "blake2b-256" | "blake2b_256" => Algo::Blake2b256,
+            "blake2b" | "blake2" | "b2" | "blake2b512" | "blake2b-512" | "blake2b_512" => {
+                Algo::Blake2b512
+            }
             "blake2s" | "blake2s256" | "blake2s-256" => Algo::Blake2s256,
             "blake3" | "b3" => Algo::Blake3,
             "xxh3" | "xxh3-64" | "xxh3_64" => Algo::Xxh3_64,
@@ -137,7 +133,6 @@ impl FromStr for Algo {
     }
 }
 
-
 enum HasherState {
     Md5(Box<Md5>),
     Sha1(Box<Sha1>),
@@ -148,6 +143,7 @@ enum HasherState {
     Sha3_256(Box<Sha3_256>),
     Sha3_512(Box<Sha3_512>),
     Blake2b256(Box<Blake2bVar>),
+    Blake2b512(Box<Blake2bVar>),
     Blake2s256(Box<Blake2sVar>),
     Blake3(Box<blake3::Hasher>),
     Xxh3_64(Box<Xxh3>),
@@ -168,6 +164,9 @@ impl HasherState {
             Algo::Sha3_512 => Self::Sha3_512(Box::new(Sha3_512::new())),
             Algo::Blake2b256 => {
                 Self::Blake2b256(Box::new(Blake2bVar::new(32).expect("valid 32-byte output")))
+            }
+            Algo::Blake2b512 => {
+                Self::Blake2b512(Box::new(Blake2bVar::new(64).expect("valid 64-byte output")))
             }
             Algo::Blake2s256 => {
                 Self::Blake2s256(Box::new(Blake2sVar::new(32).expect("valid 32-byte output")))
@@ -190,6 +189,7 @@ impl HasherState {
             Self::Sha3_256(h) => Digest::update(h.as_mut(), data),
             Self::Sha3_512(h) => Digest::update(h.as_mut(), data),
             Self::Blake2b256(h) => Update::update(h.as_mut(), data),
+            Self::Blake2b512(h) => Update::update(h.as_mut(), data),
             Self::Blake2s256(h) => Update::update(h.as_mut(), data),
             Self::Blake3(h) => {
                 h.update(data);
@@ -215,6 +215,11 @@ impl HasherState {
                 h.finalize_variable(&mut out).expect("32 bytes");
                 hex::encode(out)
             }
+            Self::Blake2b512(h) => {
+                let mut out = [0u8; 64];
+                h.finalize_variable(&mut out).expect("64 bytes");
+                hex::encode(out)
+            }
             Self::Blake2s256(h) => {
                 let mut out = [0u8; 32];
                 h.finalize_variable(&mut out).expect("32 bytes");
@@ -227,7 +232,6 @@ impl HasherState {
         }
     }
 }
-
 
 pub struct MultiDigest {
     algos: Vec<Algo>,
@@ -246,7 +250,6 @@ impl MultiDigest {
         }
     }
 
-
     pub fn update(&mut self, data: &[u8]) {
         if self.states.len() >= 3 {
             use rayon::prelude::*;
@@ -257,7 +260,6 @@ impl MultiDigest {
             }
         }
     }
-
 
     pub fn finalize(self) -> std::collections::BTreeMap<Algo, String> {
         let mut out = std::collections::BTreeMap::new();
@@ -278,18 +280,15 @@ mod tests {
         m.finalize().remove(&algo).unwrap()
     }
 
-
     #[test]
     fn md5_empty() {
         assert_eq!(one(Algo::Md5, b""), "d41d8cd98f00b204e9800998ecf8427e");
     }
 
-
     #[test]
     fn md5_abc() {
         assert_eq!(one(Algo::Md5, b"abc"), "900150983cd24fb0d6963f7d28e17f72");
     }
-
 
     #[test]
     fn sha1_abc() {
@@ -299,7 +298,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn sha256_abc() {
         assert_eq!(
@@ -307,7 +305,6 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
     }
-
 
     #[test]
     fn sha512_abc() {
@@ -318,7 +315,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn sha3_256_abc() {
         assert_eq!(
@@ -326,7 +322,6 @@ mod tests {
             "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532"
         );
     }
-
 
     #[test]
     fn blake3_empty_and_abc() {
@@ -340,7 +335,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn blake2b_abc() {
         assert_eq!(
@@ -349,6 +343,21 @@ mod tests {
         );
     }
 
+    #[test]
+    fn blake2b512_abc() {
+        assert_eq!(
+            one(Algo::Blake2b512, b"abc"),
+            "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d1\
+             7d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923"
+        );
+    }
+
+    #[test]
+    fn blake2_names_follow_b2sum() {
+        assert_eq!("BLAKE2b".parse::<Algo>().unwrap(), Algo::Blake2b512);
+        assert_eq!("BLAKE2b-256".parse::<Algo>().unwrap(), Algo::Blake2b256);
+        assert_eq!("BLAKE2b-512".parse::<Algo>().unwrap(), Algo::Blake2b512);
+    }
 
     #[test]
     fn blake2s_abc() {
@@ -358,12 +367,10 @@ mod tests {
         );
     }
 
-
     #[test]
     fn crc32_abc() {
         assert_eq!(one(Algo::Crc32, b"abc"), "352441c2");
     }
-
 
     #[test]
     fn multi_matches_single() {
@@ -376,7 +383,6 @@ mod tests {
         assert_eq!(out[&Algo::Sha256], one(Algo::Sha256, &data));
         assert_eq!(out[&Algo::Blake3], one(Algo::Blake3, &data));
     }
-
 
     #[test]
     fn chunked_matches_whole() {
@@ -400,7 +406,6 @@ mod tests {
 
     #[test]
     fn from_hex_len_covers_all() {
-
         for algo in [
             Algo::Md5,
             Algo::Sha1,
@@ -411,6 +416,7 @@ mod tests {
             Algo::Sha3_256,
             Algo::Sha3_512,
             Algo::Blake2b256,
+            Algo::Blake2b512,
             Algo::Blake2s256,
             Algo::Blake3,
             Algo::Xxh3_64,

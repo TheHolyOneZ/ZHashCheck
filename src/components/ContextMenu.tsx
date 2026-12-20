@@ -1,7 +1,5 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 import { useContextMenuStore, type MenuEntry } from "@/store/contextMenu";
 
 export function ContextMenu() {
@@ -14,36 +12,42 @@ export function ContextMenu() {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
 
-
   useLayoutEffect(() => {
     if (!open) return;
     const el = ref.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
     const margin = 6;
     let nx = x;
     let ny = y;
-    if (nx + r.width + margin > vw) nx = Math.max(margin, vw - r.width - margin);
-    if (ny + r.height + margin > vh) ny = Math.max(margin, vh - r.height - margin);
+    if (nx + r.width + margin > window.innerWidth) nx = Math.max(margin, window.innerWidth - r.width - margin);
+    if (ny + r.height + margin > window.innerHeight) ny = Math.max(margin, window.innerHeight - r.height - margin);
     setPos({ x: nx, y: ny });
+    el.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
   }, [open, x, y, items]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") close();
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        close();
+        return;
+      }
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      const buttons = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+      const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const next = buttons[(i + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length];
+      next?.focus();
     }
-    function onScroll() { close(); }
-    function onResize() { close(); }
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onResize);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
     return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onResize);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
     };
   }, [open, close]);
 
@@ -53,11 +57,9 @@ export function ContextMenu() {
     <div
       className="fixed inset-0 z-[70]"
       onMouseDown={(e) => {
-
         if (!ref.current?.contains(e.target as Node)) close();
       }}
       onContextMenu={(e) => {
-
         e.preventDefault();
         close();
       }}
@@ -65,7 +67,7 @@ export function ContextMenu() {
       <div
         ref={ref}
         role="menu"
-        className="absolute min-w-[180px] overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-xl"
+        className="absolute min-w-[200px] max-w-[320px] rounded-md bg-raised p-1 shadow-pop"
         style={{ left: pos.x, top: pos.y }}
       >
         {items.map((it, i) => renderEntry(it, i, close))}
@@ -76,32 +78,29 @@ export function ContextMenu() {
 
 function renderEntry(it: MenuEntry, i: number, close: () => void) {
   if (it.type === "separator") {
-    return <div key={`sep-${i}`} className="my-1 h-px bg-border" />;
+    return <div key={`sep-${i}`} className="mx-1 my-1 h-px bg-line-1" />;
   }
-  const danger = it.danger;
-  const disabled = it.disabled;
   return (
     <button
       key={i}
       role="menuitem"
       type="button"
-      disabled={disabled}
+      disabled={it.disabled}
       onClick={async () => {
-        if (disabled) return;
+        if (it.disabled) return;
         close();
-        try { await it.onSelect(); } catch {  }
+        await it.onSelect();
       }}
-      className={
-        "flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] transition " +
-        (disabled
-          ? "cursor-not-allowed text-muted-foreground/50"
-          : danger
-            ? "text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
-            : "text-foreground hover:bg-accent hover:text-accent-foreground")
-      }
+      className={cn(
+        "flex w-full items-center gap-3 rounded-xs px-2.5 py-1.5 text-left text-sm transition-colors duration-tap focus-visible:outline-none disabled:opacity-40",
+        it.danger ? "text-fail hover:bg-fail-soft focus:bg-fail-soft" : "text-text-1 hover:bg-hover focus:bg-hover",
+      )}
     >
-      <span className="flex-1 truncate">{it.label}</span>
-      {it.hint && <span className="text-[10px] text-muted-foreground">{it.hint}</span>}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{it.label}</span>
+        {it.note && <span className="block truncate text-xs text-text-3">{it.note}</span>}
+      </span>
+      {it.hint && <span className="data shrink-0 text-[11px] text-text-3">{it.hint}</span>}
     </button>
   );
 }

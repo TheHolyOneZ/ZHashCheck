@@ -1,3 +1,3 @@
 
 
-export type SoloEntry = { rel: string, size: bigint, };
+export type SoloEntry = { rel: string, size: number, };

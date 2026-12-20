@@ -1,3 +1,3 @@
 
 
-export type ExportFormat = "sha256sum" | "json" | "csv" | "markdown";
+export type ExportFormat = "gnu" | "bsd" | "json" | "csv" | "markdown";

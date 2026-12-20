@@ -1,30 +1,46 @@
-// Copyright (c) 2026 TheHolyOneZ
-
 import { useHotkeys } from "react-hotkeys-hook";
 import { useUiStore } from "@/store/ui";
 import { useJobsStore } from "@/store/jobs";
-import { cancelJob } from "@/lib/ipc";
+import { useHashStore } from "@/store/hash";
+import { useConfirmStore } from "@/store/confirm";
+import { useExportStore } from "@/store/export";
+import { NAV } from "@/lib/nav";
 
-export function useGlobalHotkeys({ onOpenPalette }: { onOpenPalette: () => void }) {
+const OPTIONS = { enableOnFormTags: true, preventDefault: true } as const;
+
+function overlayOpen(): boolean {
+  return (
+    useUiStore.getState().paletteOpen ||
+    useConfirmStore.getState().request != null ||
+    useExportStore.getState().open
+  );
+}
+
+export function useGlobalHotkeys() {
   const setView = useUiStore((s) => s.setView);
+  const setPaletteOpen = useUiStore((s) => s.setPaletteOpen);
 
-  useHotkeys("mod+k", (e) => { e.preventDefault(); onOpenPalette(); });
+  useHotkeys("mod+k", () => setPaletteOpen(!useUiStore.getState().paletteOpen), OPTIONS);
+  useHotkeys("mod+o", () => void useHashStore.getState().pickFiles(), OPTIONS);
+  useHotkeys("mod+shift+o", () => void useHashStore.getState().pickFolder(), OPTIONS);
+  useHotkeys("mod+comma", () => setView("settings"), OPTIONS);
+  useHotkeys(
+    NAV.map((n) => `mod+${n.key}`).join(","),
+    (_e, handler) => {
+      const key = handler.keys?.[0];
+      const item = NAV.find((n) => n.key === key);
+      if (item) setView(item.id);
+    },
+    OPTIONS,
+  );
 
-  useHotkeys("mod+1", (e) => { e.preventDefault(); setView("hash"); });
-  useHotkeys("mod+2", (e) => { e.preventDefault(); setView("verify"); });
-  useHotkeys("mod+3", (e) => { e.preventDefault(); setView("compare"); });
-  useHotkeys("mod+4", (e) => { e.preventDefault(); setView("duplicates"); });
-  useHotkeys("mod+5", (e) => { e.preventDefault(); setView("history"); });
-  useHotkeys("mod+6", (e) => { e.preventDefault(); setView("settings"); });
-  useHotkeys("mod+7", (e) => { e.preventDefault(); setView("qa"); });
-  useHotkeys("mod+8", (e) => { e.preventDefault(); setView("about"); });
-
-  useHotkeys("mod+comma", (e) => { e.preventDefault(); setView("settings"); });
-
-  useHotkeys("escape", () => {
-    const id = useJobsStore.getState().currentJobId;
-    if (id && useJobsStore.getState().running) {
-      void cancelJob(id);
-    }
-  });
+  useHotkeys(
+    "escape",
+    () => {
+      if (overlayOpen()) return;
+      const jobs = useJobsStore.getState();
+      if (jobs.order.length) void jobs.cancel();
+    },
+    { enableOnFormTags: true },
+  );
 }

@@ -1,5 +1,3 @@
-// Copyright (c) 2026 TheHolyOneZ
-
 pub mod compare;
 pub mod dedup;
 pub mod export;

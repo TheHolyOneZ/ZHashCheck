@@ -4,40 +4,59 @@
 
 # ZHashCheck
 
-### Fast, fully offline file hashing for everyone.
+### File hashing that stays on your computer.
 
-Drag a file in. Get every hash instantly. Verify a download. Compare folders.
-Find duplicates and reclaim space — safely.
+Drag a file in and get its hashes. Check a download. Compare two files or two folders.
+Find duplicates and move the extras to the Trash.
 
 <p>
-  <a href="https://zsync.eu/zhashcheck/#download"><img alt="Download" src="https://img.shields.io/badge/download-zsync.eu%2Fzhashcheck-6366F1?style=flat-square" /></a>
-  <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-10B981?style=flat-square" /></a>
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-475569?style=flat-square" />
-  <img alt="Offline" src="https://img.shields.io/badge/network-zero%20telemetry-F59E0B?style=flat-square" />
+  <a href="https://zsync.eu/zhashcheck/#download"><img alt="Download" src="https://img.shields.io/badge/download-zsync.eu%2Fzhashcheck-08707F?style=flat-square" /></a>
+  <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-1A7A45?style=flat-square" /></a>
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-475569?style=flat-square" />
+  <img alt="Offline" src="https://img.shields.io/badge/network-none-475569?style=flat-square" />
 </p>
 
-<sub>Built with <a href="https://tauri.app">Tauri v2</a> · React · Rust · TypeScript</sub>
+<sub>Built with <a href="https://tauri.app">Tauri v2</a>, React, Rust and TypeScript</sub>
 
 </div>
 
 ---
 
-## ✨ What is ZHashCheck?
+## What is ZHashCheck?
 
-**ZHashCheck** is a desktop app that does one thing extremely well: it tells you the *digital fingerprint* of any file on your computer, so you can:
+ZHashCheck is a desktop app that computes the *fingerprint* (hash) of any file on your computer, so you can:
 
-- ✅ **Make sure a download isn't corrupted or tampered with**
-- 🔍 **Spot duplicate files eating up your disk space**
-- 📁 **Compare two folders to see if anything changed**
-- 📋 **Read or generate `SHASUMS` files** like the ones published by Ubuntu, Debian, VLC, and most open-source projects
+- **Make sure a download isn't corrupted or tampered with**
+- **Find duplicate files that take up disk space**
+- **Compare two files or two folders to see what changed**
+- **Read or write checksum lists** such as the `SHA256SUMS` files published by Ubuntu, Debian, VLC and most open-source projects
 
-You don't need to know what a "hash" is to use it. Just drop a file in the window and ZHashCheck shows you the answer.
+You don't need to know what a hash is to use it. Drop a file in the window and ZHashCheck shows you the answer.
 
-> Nothing is ever sent anywhere. ZHashCheck has no internet access and stores all your history locally on your machine.
+> ZHashCheck makes no network requests. Your history stays in a small database on your own computer.
+
+![ZHashCheck hashing six installers with SHA-256 and BLAKE3](docs/screenshots/hash.jpg)
 
 ---
 
-## 🧭 Tour of the app
+## Tour of the app
+
+<table>
+<tr>
+<td><img src="docs/screenshots/verify.jpg" alt="A download checked against its published SHA-256: it matches" /></td>
+<td><img src="docs/screenshots/verify-fail.jpg" alt="A copy with one changed byte: it doesn't match, and the first difference is marked" /></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/checksum.jpg" alt="A SHA256SUMS list checked against its folder: six files, six matches" /></td>
+<td><img src="docs/screenshots/compare.jpg" alt="Two versions of a source folder compared by content" /></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/duplicates.jpg" alt="Duplicate installers found in Downloads and on the Desktop, extras selected for the Trash" /></td>
+<td><img src="docs/screenshots/light.jpg" alt="The Verify tab in the light theme" /></td>
+</tr>
+</table>
+
+<sub>Real screens with real results: ZIssueSweep's published installers checked against its own SHA256SUMS.txt, one copy with a single flipped byte, and this app's source compared between 0.1.0 and 0.2.0.</sub>
 
 <table>
   <tr>
@@ -46,240 +65,218 @@ You don't need to know what a "hash" is to use it. Just drop a file in the windo
   </tr>
   <tr>
     <td><strong>Hash</strong></td>
-    <td>Drop files (or a whole folder) anywhere in the window. Every algorithm you've enabled is computed in <em>one</em> pass over the file. Results stream in live — click any hash to copy.</td>
+    <td>Drop files or a whole folder anywhere in the window. Every algorithm you turn on is computed from one read pass over each file. Results appear as files finish. Click a hash to copy it. Export the list as a checksum file (GNU or BSD tagged), JSON, CSV or Markdown.</td>
   </tr>
   <tr>
     <td><strong>Verify</strong></td>
-    <td>Paste a hash you got from a website to confirm your download matches. Or open a whole <code>SHASUMS</code> file to verify every file in a release at once.</td>
+    <td>Paste a hash from a download page to check your file. When the length fits several algorithms (64 characters could be SHA-256, SHA3-256, BLAKE2 or BLAKE3), all of them are tried in the same read. Or open a whole checksum list (<code>SHA256SUMS</code>, <code>B3SUMS</code>, <code>b2sum</code> output, BSD tagged lines, PGP-signed lists) and check every file in it. Entries that point outside the folder are only checked after you agree.</td>
   </tr>
   <tr>
     <td><strong>Compare</strong></td>
-    <td>Point at two folders. ZHashCheck hashes both trees and shows you exactly which files are identical, which differ, and which exist on only one side.</td>
+    <td>Pick or drop two files, or two folders. Two files are compared by content, whatever their names. Folders are matched by relative path: you see which files are the same, which changed, which differ in size, which exist on one side only, and which could not be read. A renamed file shows up as only in A plus only in B.</td>
   </tr>
   <tr>
     <td><strong>Duplicates</strong></td>
-    <td>Pick one or more folders to scan. ZHashCheck groups identical files together so you can free up space. <strong>Deletions always go to the OS Trash</strong>, never permanently.</td>
+    <td>Pick one or more folders to scan. ZHashCheck groups files with identical content. Hard links and files reached twice through links count once, because removing them frees nothing. <strong>Files go to the OS Trash</strong>, never deleted for good, and the app never lets you select every copy of a group.</td>
   </tr>
   <tr>
     <td><strong>History</strong></td>
-    <td>Every file you've ever hashed is saved locally in a small SQLite database. Search by path or hash and find what you computed weeks ago.</td>
+    <td>Files you hash are saved in a small local SQLite database. Search your whole history by path or by any part of a hash. Entries older than the retention you set (90 days by default) are removed automatically.</td>
   </tr>
   <tr>
     <td><strong>Settings</strong></td>
-    <td>Pick your default algorithms, theme (system/light/dark), density, history retention, and more.</td>
+    <td>Default algorithms, theme (dark, light or match the system), density, whether to follow symbolic links and include hidden files, how many files are read at once, and how long history is kept.</td>
   </tr>
   <tr>
     <td><strong>About</strong></td>
-    <td>Project info, links, license, and credits.</td>
+    <td>Version, links, license and credits.</td>
   </tr>
 </table>
 
 ---
 
-## 🚀 Get it
+## Get it
 
-> 💡 **All pre-built installers live on the project homepage** — not on GitHub.
-> GitHub only hosts the source. Downloads are exclusively at **[zsync.eu/zhashcheck](https://zsync.eu/zhashcheck/#download)**.
+> **Pre-built installers are on the project homepage, not on GitHub.**
+> GitHub hosts the source. Downloads are at **[zsync.eu/zhashcheck](https://zsync.eu/zhashcheck/#download)**.
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <h3>🪟 Windows</h3>
-      Download the <code>.msi</code> installer<br/>
-      <sub>Windows 10 / 11</sub>
+      <h3>Windows</h3>
+      The <code>.msi</code> installer<br/>
+      <sub>Windows 10 and 11</sub>
     </td>
     <td align="center" width="33%">
-      <h3>🍏 macOS</h3>
-      Download the <code>.dmg</code><br/>
-      <sub>macOS 11 Big Sur or newer</sub>
+      <h3>macOS</h3>
+      The <code>.dmg</code><br/>
+      <sub>macOS 10.15 Catalina or newer</sub>
     </td>
     <td align="center" width="33%">
-      <h3>🐧 Linux</h3>
-      <code>.deb</code> · <code>.rpm</code> · <code>AppImage</code><br/>
-      <sub>Most modern distros</sub>
+      <h3>Linux</h3>
+      <code>.deb</code>, <code>.rpm</code> or <code>AppImage</code><br/>
+      <sub>Most current distributions</sub>
     </td>
   </tr>
 </table>
 
-**👉 [Download ZHashCheck from the official homepage](https://zsync.eu/zhashcheck/#download)**
+**[Download ZHashCheck from the homepage](https://zsync.eu/zhashcheck/#download)**
 
-<sub>Prefer to compile it yourself? See [Building from source](#-building-from-source) below — the full code is on GitHub.</sub>
-
----
-
-## 🧠 Why use a hash checker?
-
-When you download a file from the internet, two bad things can happen:
-
-1. The download can **get corrupted** along the way (your file ends up broken).
-2. Someone could **tamper with the file** (giving you malware instead of the real thing).
-
-Most trustworthy projects publish a **hash** (a long string of letters and numbers) next to the download. If you compute the hash of *your* downloaded file and it matches *theirs*, you know the file is byte-for-byte correct.
-
-ZHashCheck makes this:
-
-- ⚡ **Instant** — just drag the file in.
-- 🧷 **Safe** — comparisons are done in constant time (no timing leaks).
-- 🧠 **Smart** — the algorithm is auto-detected from the hash length, so you don't have to guess.
+<sub>Prefer to build it yourself? See [Building from source](#building-from-source) below.</sub>
 
 ---
 
-## 🏆 What makes ZHashCheck different?
+## Why check a hash?
+
+When you download a file, two things can go wrong:
+
+1. The download can **get corrupted** on the way, and the file ends up broken.
+2. Someone can **tamper with the file**, and you get something other than what was published.
+
+Most trustworthy projects publish a **hash** (a long string of letters and digits) next to each download. If the hash of *your* file matches *theirs*, the file is byte for byte what they published.
+
+With ZHashCheck:
+
+- **Drag the file in.** Hashing starts right away.
+- **Comparisons run in constant time**, so checking a hash leaks no timing information.
+- **The algorithm is picked from the hash length**, and when a length fits several algorithms, all of them are tried.
+
+---
+
+## What makes ZHashCheck different?
 
 <table>
 <tr><td>
 
-### 🚄 Genuinely fast
+### One read pass for all algorithms
 
-One read pass feeds **every** algorithm in parallel. Computing SHA-256 + BLAKE3 + MD5 takes no longer than computing just one — because we only touch the bytes once.
+Each file is read from disk once and every algorithm you picked is fed from that single read. Adding MD5 to SHA-256 and BLAKE3 costs no extra disk reads. It still takes at least as long as the slowest algorithm needs for the bytes.
 
 </td><td>
 
-### 🔒 Truly offline
+### Offline
 
-No internet access. No telemetry. No auto-updater pinging a server. You can verify this yourself: `cargo tree | grep reqwest` returns nothing.
+No HTTP client, no telemetry, no auto-updater. You can check this yourself: `cargo tree | grep -iE "reqwest|ureq|hyper"` returns nothing.
 
 </td></tr>
 <tr><td>
 
-### 🧹 Safe duplicate removal
+### Careful duplicate removal
 
-The deduper uses a three-stage filter (size → quick xxh3 → full BLAKE3) so it only fully hashes files that *could* be duplicates. And **every delete goes to your OS Trash** — never permanently.
+The duplicate finder narrows down in three steps (size, then a quick XXH3 check of each file's first and last 64 KB, then a full BLAKE3 hash), so it only fully reads files that could be duplicates. Every removal goes to your OS Trash after you confirm it.
 
 </td><td>
 
-### ⌨️ Keyboard-first
+### Keyboard-first
 
-Everything has a shortcut. <kbd>Ctrl/Cmd</kbd>+<kbd>K</kbd> opens the command palette. Right-click anywhere useful for context actions. Switch tabs with <kbd>⌘1</kbd>–<kbd>⌘8</kbd>.
+<kbd>Ctrl</kbd>+<kbd>K</kbd> (<kbd>Cmd</kbd>+<kbd>K</kbd> on macOS) opens the command palette with every action. <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>7</kbd> switch tabs, <kbd>Ctrl</kbd>+<kbd>O</kbd> adds files, <kbd>Esc</kbd> cancels a running job. Right-click rows for more.
 
 </td></tr>
 </table>
 
 ---
 
-## 🔬 Supported algorithms
+## Supported algorithms
 
 <details>
-<summary><strong>Click to expand the full list</strong></summary>
+<summary><strong>The full list</strong></summary>
 
 | Family | Algorithms | Notes |
 |---|---|---|
-| **Modern (recommended)** | SHA-256 · SHA-512 · BLAKE3 · BLAKE2b · BLAKE2s · SHA3-256 · SHA3-512 | Use these for new work. |
-| **Common** | SHA-224 · SHA-384 | Less popular but still secure. |
-| **Legacy** | MD5 · SHA-1 | Marked with a yellow "legacy" tag — still useful for **integrity** checks against publishers who only provide them, but **not safe for security purposes**. |
-| **Non-cryptographic** | xxh3-64 · xxh3-128 · CRC32 | Extremely fast. Good for change detection, not for security. |
+| **Modern (recommended)** | SHA-256, SHA-512, BLAKE3, BLAKE2b-256, BLAKE2b-512, BLAKE2s-256, SHA3-256, SHA3-512 | Use these for new work. |
+| **Common** | SHA-224, SHA-384 | Less common, still secure. |
+| **Legacy** | MD5, SHA-1 | Marked with a warning dot. Still useful to match a publisher who only lists them, but **not safe for security**. |
+| **Non-cryptographic** | XXH3-64, XXH3-128, CRC-32 | Very fast. Good for spotting accidental changes, not tampering. |
 
 </details>
 
 ---
 
-## 🛠️ Tech stack
+## Tech stack
 
 <details>
-<summary>For the curious — what's under the hood</summary>
+<summary>What's under the hood</summary>
 
 | Layer | Tech |
 |---|---|
-| Desktop shell | [Tauri v2](https://tauri.app) — small, native, secure |
-| Backend | Rust (`tokio` + `rayon`) |
+| Desktop shell | [Tauri v2](https://tauri.app), frameless window with its own title bar |
+| Backend | Rust (`tokio` and `rayon`) |
 | Hashing | `sha2`, `sha3`, `md-5`, `sha1`, `blake3`, `blake2`, `xxhash-rust`, `crc32fast` |
-| Frontend | React 18 + TypeScript + Vite |
-| Styling | Tailwind CSS + shadcn/ui |
+| Frontend | React 18, TypeScript and Vite |
+| Styling | Tailwind CSS 3 with its default palette replaced by the app's own tokens, in-house components, GSAP for the few moving parts |
+| Type | Schibsted Grotesk and Azeret Mono, bundled through Fontsource (no font CDN) |
 | UI state | Zustand |
 | Big lists | TanStack Virtual |
-| Local DB | SQLite (via `tauri-plugin-sql`) |
-| Types | `ts-rs` — Rust structs → TypeScript automatically |
+| Local database | SQLite through `rusqlite` |
+| Types | `ts-rs`, Rust structs turned into TypeScript automatically |
 
-No HTTP client. No auto-updater. No telemetry. No crash reporter calling home.
+No HTTP client. No auto-updater. No telemetry. No crash reporter.
 
 </details>
 
 ---
 
-## 🧑‍💻 Building from source
+## Building from source
 
-> Skip this section if you just want to use the app — grab a pre-built installer from **[zsync.eu/zhashcheck](https://zsync.eu/zhashcheck/#download)** instead.
+> Skip this if you only want to use the app. Get a pre-built installer from **[zsync.eu/zhashcheck](https://zsync.eu/zhashcheck/#download)**.
 
-**Requirements:** [pnpm](https://pnpm.io), [Rust 1.80+](https://rustup.rs), and your platform's [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/).
+**Requirements:** [pnpm](https://pnpm.io), [Rust 1.94+](https://rustup.rs), and your platform's [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
-# 1) Clone
 git clone https://github.com/TheHolyOneZ/ZHashCheck.git
 cd ZHashCheck
-
-# 2) Install JS deps
 pnpm install
-
-# 3) Run in dev
 pnpm tauri dev
-
-# 4) Build installers for your current OS
 pnpm tauri build
 ```
 
-The built installer for your OS lands in `src-tauri/target/release/bundle/`.
+The installer for your OS lands in `src-tauri/target/release/bundle/`.
 
 ### Other useful commands
 
 ```bash
-pnpm typecheck                                       # frontend type check
-pnpm lint                                            # frontend lint
-cargo test --manifest-path src-tauri/Cargo.toml      # Rust tests
-cargo clippy --manifest-path src-tauri/Cargo.toml \
-  --all-targets -- -D warnings                       # Rust lint
+pnpm typecheck
+pnpm lint
+cargo test --manifest-path src-tauri/Cargo.toml
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
----
-
-## 🔐 Privacy & security posture
-
-- 🌐 **Zero network calls.** The entire dependency tree is audited for HTTP clients and updaters.
-- 🗃️ **All data is local.** History lives in a SQLite file inside the OS-standard app data folder.
-- 🧮 **Constant-time compares.** Verifying a hash never leaks timing info.
-- 🗑️ **No `rm` path.** Duplicates and deletions always go through the OS Trash via the `trash` crate.
-- 🪪 **Scoped permissions.** The app only reads files you explicitly pick or drop in.
+`pnpm dev` on its own opens the interface in a browser with a built-in mock backend, so you can work on the UI without the Rust side. Add `?empty` to start with no history, `?slow` to slow jobs down, or `?os=macos` to see macOS key labels.
 
 ---
 
-## 👤 Credits
+## Privacy and safety
 
-<table>
-<tr>
-<td width="100" align="center">
-
-<sub>**👨‍💻**</sub>
-
-</td>
-<td>
-
-### TheHolyOneZ
-**Author · Maintainer · Designer**
-
-<a href="https://github.com/TheHolyOneZ">🐙 GitHub</a> &nbsp;·&nbsp;
-<a href="https://zsync.eu/">🌐 zsync.eu</a> &nbsp;·&nbsp;
-More projects, articles, and contact info at [zsync.eu](https://zsync.eu/).
-
-</td>
-</tr>
-</table>
+- **No network calls.** The dependency tree has no HTTP client or updater.
+- **All data is local.** History and settings live in a SQLite file in the OS app data folder, and old history is removed after the retention you set.
+- **Constant-time comparisons.** Checking a hash never leaks timing information.
+- **Deletions go through the Trash.** Duplicates are moved to the OS Trash with the `trash` crate, after a confirmation. The only direct delete in the code is the developer self-test, which runs in development builds only and only removes its own folder inside the system temp directory.
+- **Only what you pick.** The app reads the files and folders you pick or drop in. A checksum list can't send it outside its folder unless you agree.
 
 ---
 
-## 🔗 Links
+## Credits
+
+**TheHolyOneZ**, author, maintainer and designer.
+[GitHub](https://github.com/TheHolyOneZ) and [zsync.eu](https://zsync.eu/), with more projects and contact details.
+
+---
+
+## Links
 
 | | |
 |---|---|
-| 🏠 **Project homepage** | <https://zsync.eu/zhashcheck/> |
-| 📥 **Downloads (Windows · macOS · Linux)** | <https://zsync.eu/zhashcheck/#download> &nbsp; *(the only place pre-built binaries are published)* |
-| 🐙 **Source code** | <https://github.com/TheHolyOneZ/ZHashCheck> |
-| 🐛 **Report a bug / request a feature** | <https://github.com/TheHolyOneZ/ZHashCheck/issues> |
-| 👤 **Developer's GitHub** | <https://github.com/TheHolyOneZ> |
-| 🌍 **Developer's other projects** | <https://zsync.eu/> |
-| 📜 **License (GPL-3.0)** | <https://www.gnu.org/licenses/gpl-3.0.html> |
+| **Project homepage** | <https://zsync.eu/zhashcheck/> |
+| **Downloads (Windows, macOS, Linux)** | <https://zsync.eu/zhashcheck/#download> (the only place pre-built binaries are published) |
+| **Source code** | <https://github.com/TheHolyOneZ/ZHashCheck> |
+| **Report a bug or request a feature** | <https://github.com/TheHolyOneZ/ZHashCheck/issues> |
+| **Developer's GitHub** | <https://github.com/TheHolyOneZ> |
+| **Developer's other projects** | <https://zsync.eu/> |
+| **License (GPL-3.0)** | <https://www.gnu.org/licenses/gpl-3.0.html> |
 
 ---
 
-## 📜 License
+## License
 
 ZHashCheck is free software: you can redistribute it and/or modify it under the
 terms of the **GNU General Public License** as published by the Free Software
@@ -296,6 +293,6 @@ See [LICENSE](./LICENSE) for the full text.
 
 <div align="center">
 
-<sub>Made with care by <a href="https://github.com/TheHolyOneZ">TheHolyOneZ</a> · No telemetry · No network · Local-only history</sub>
+<sub>By <a href="https://github.com/TheHolyOneZ">TheHolyOneZ</a>. No telemetry, no network, history stays local.</sub>
 
 </div>

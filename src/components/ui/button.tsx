@@ -1,38 +1,47 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-import { forwardRef, type ButtonHTMLAttributes } from "react";
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
+import { Kbd } from "@/components/ui/kbd";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
+  "relative inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap font-medium transition-colors duration-ui ease-settle disabled:pointer-events-none disabled:opacity-45",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
-        secondary: "bg-muted text-foreground hover:bg-muted/80",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
-        outline: "border border-border bg-transparent hover:bg-accent hover:text-accent-foreground",
-        danger: "bg-danger text-white hover:bg-danger/90",
+        primary:
+          "bg-accent text-accent-ink shadow-[inset_0_-1px_0_rgb(0_0_0/0.16),inset_0_1px_0_rgb(255_255_255/0.22)] hover:bg-accent-hover active:bg-accent-press",
+        secondary:
+          "bg-raised text-text-1 shadow-[inset_0_0_0_1px_var(--line-2),inset_0_1px_0_rgb(255_255_255/0.03)] hover:bg-[color-mix(in_oklab,var(--raised),var(--text-1)_6%)] active:bg-[color-mix(in_oklab,var(--raised),var(--text-1)_10%)]",
+        quiet: "text-text-2 hover:bg-hover hover:text-text-1 active:bg-press",
+        ghost: "text-text-3 hover:text-text-1",
+        danger: "text-fail hover:bg-fail-soft active:bg-[color-mix(in_oklab,var(--fail)_22%,transparent)]",
       },
       size: {
-        sm: "h-8 px-3",
-        md: "h-9 px-4",
-        lg: "h-10 px-5",
-        icon: "h-8 w-8",
+        xs: "h-6 rounded-xs px-1.5 text-xs",
+        sm: "h-7 rounded-sm px-2.5 text-sm",
+        md: "h-8 rounded-sm px-3 text-sm",
+        icon: "h-7 w-7 rounded-sm",
       },
     },
-    defaultVariants: { variant: "default", size: "md" },
+    defaultVariants: { variant: "secondary", size: "sm" },
   },
 );
 
 export interface ButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof buttonVariants> {}
+    VariantProps<typeof buttonVariants> {
+  icon?: ReactNode;
+  kbd?: string[];
+  labelClassName?: string;
+}
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, ...props }, ref) => (
-    <button ref={ref} className={cn(buttonVariants({ variant, size }), className)} {...props} />
+  ({ className, variant, size, icon, kbd, labelClassName, children, type = "button", ...props }, ref) => (
+    <button ref={ref} type={type} className={cn(buttonVariants({ variant, size }), className)} {...props}>
+      {icon}
+      {children != null && <span className={labelClassName}>{children}</span>}
+      {kbd && <Kbd keys={kbd} tone={variant === "primary" ? "onAccent" : "plain"} className="ml-0.5" />}
+    </button>
   ),
 );
 Button.displayName = "Button";

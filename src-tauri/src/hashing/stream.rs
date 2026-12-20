@@ -1,5 +1,3 @@
-// Copyright (c) 2026 TheHolyOneZ
-
 
 use std::fs::File;
 use std::io::{BufReader, Read};

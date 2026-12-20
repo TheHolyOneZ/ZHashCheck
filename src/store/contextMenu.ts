@@ -1,6 +1,3 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-
 import { create } from "zustand";
 
 export interface MenuItem {
@@ -10,6 +7,7 @@ export interface MenuItem {
   danger?: boolean;
   disabled?: boolean;
   hint?: string;
+  note?: string;
 }
 export interface MenuSeparator {
   type: "separator";

@@ -1,253 +1,336 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-import { useState } from "react";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { toast } from "sonner";
-import { FileSearch, Check, X, AlertCircle, FolderOpen } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { verifyChecksumFile, verifyPaste } from "@/lib/ipc";
-import { algoLabel, errMsg } from "@/lib/format";
+import { Segmented } from "@/components/ui/segmented";
+import { Seal, VERDICT_LABEL, type Verdict } from "@/components/Seal";
+import { HexFull, Ridge, firstDiff } from "@/components/Fingerprint";
+import { FieldLabel, Notice, Section, ViewHeader } from "@/components/layout";
+import { IconCopy, IconFolder, IconChevron } from "@/components/icons";
+import { useVerifyStore } from "@/store/verify";
+import { useDensity } from "@/store/ui";
+import { algoLabel, baseName, plural } from "@/lib/format";
+import { copyText } from "@/lib/clipboard";
 import { useContextMenu } from "@/hooks/useContextMenu";
-import type { PasteVerify } from "@/bindings/PasteVerify";
-import type { ChecksumFileReport } from "@/bindings/ChecksumFileReport";
+import { cn } from "@/lib/utils";
+import type { Algo } from "@/bindings/Algo";
 import type { ChecksumEntryResult } from "@/bindings/ChecksumEntryResult";
 import type { VerifyOutcome } from "@/bindings/VerifyOutcome";
 
-function OutcomePill({ o }: { o: VerifyOutcome }) {
-  if (o === "pass") return (
-    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-      <Check className="h-3 w-3" /> pass
-    </span>
-  );
-  if (o === "fail") return (
-    <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 px-1.5 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
-      <X className="h-3 w-3" /> fail
-    </span>
-  );
-  return (
-    <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-      <AlertCircle className="h-3 w-3" /> missing
-    </span>
-  );
+const LEN_ALGOS: Record<number, string> = {
+  8: "CRC-32",
+  16: "XXH3-64",
+  32: "MD5 or XXH3-128",
+  40: "SHA-1",
+  56: "SHA-224",
+  64: "SHA-256, SHA3-256, BLAKE2b-256, BLAKE2s-256 or BLAKE3",
+  96: "SHA-384",
+  128: "SHA-512, SHA3-512 or BLAKE2b-512",
+};
+
+function lengthHint(raw: string): string | null {
+  const hex = raw.replace(/\s+/g, "");
+  if (!hex) return null;
+  if (!/^[0-9a-fA-F]+$/.test(hex)) return "Only 0-9 and a-f belong in a hash. Check what you pasted.";
+  const algos = LEN_ALGOS[hex.length];
+  if (!algos) return `${hex.length} characters doesn't match any supported algorithm.`;
+  return algos.includes(",") || algos.includes(" or ")
+    ? `${hex.length} characters: could be ${algos}. All of them are tried in one read.`
+    : `${hex.length} characters: ${algos}.`;
 }
 
-import { useUiStore } from "@/store/ui";
+function verdictOf(o: VerifyOutcome): Verdict {
+  return o;
+}
 
-export function VerifyView() {
-  const density = useUiStore((s) => s.density);
-  const rowPad = density === "compact" ? "px-2 py-1" : "px-2 py-1.5";
-  const [filePath, setFilePath] = useState("");
-  const [expected, setExpected] = useState("");
-  const [pasteResult, setPasteResult] = useState<PasteVerify | null>(null);
-  const [busyPaste, setBusyPaste] = useState(false);
-
-  const [checksumPath, setChecksumPath] = useState("");
-  const [rootDir, setRootDir] = useState("");
-  const [report, setReport] = useState<ChecksumFileReport | null>(null);
-  const [busyReport, setBusyReport] = useState(false);
-
-  async function pickFile() {
-    const p = await openDialog({ multiple: false });
-    if (typeof p === "string") setFilePath(p);
-  }
-  async function pickChecksum() {
-    const p = await openDialog({
-      multiple: false,
-      filters: [
-        { name: "Checksum files", extensions: ["sha256", "sha1", "sha512", "md5", "blake3", "txt"] },
-      ],
-    });
-    if (typeof p === "string") setChecksumPath(p);
-  }
-  async function pickRoot() {
-    const p = await openDialog({ directory: true });
-    if (typeof p === "string") setRootDir(p);
-  }
-
-  async function runPaste() {
-    if (!filePath || !expected.trim()) {
-      toast.error("Pick a file and paste an expected hash.");
-      return;
-    }
-    setBusyPaste(true);
-    setPasteResult(null);
-    try {
-      const r = await verifyPaste(filePath, expected.trim(), null);
-      setPasteResult(r);
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setBusyPaste(false);
-    }
-  }
-
-  async function runReport() {
-    if (!checksumPath) {
-      toast.error("Pick a checksum file.");
-      return;
-    }
-    setBusyReport(true);
-    setReport(null);
-    try {
-      const r = await verifyChecksumFile(checksumPath, rootDir || null);
-      setReport(r);
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setBusyReport(false);
-    }
-  }
-
+function HexLine({ label, hex, diffAt }: { label: string; hex: string; diffAt?: number | null }) {
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-        <h1 className="text-sm font-semibold">Verify</h1>
-        <span className="ml-3 text-xs text-muted-foreground">
-          Compare a file to an expected hash, or validate a whole checksum file at once. The algorithm is detected from the hash length, and comparisons run in constant time.
-        </span>
-      </header>
-
-      <div className="grid grid-cols-1 gap-4 overflow-auto p-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Paste a hash</CardTitle>
-            <p className="text-[11px] text-muted-foreground">
-              Use when an upstream publisher gave you a single hex string — paste it here and we'll figure out which algorithm it is by length and compare in constant time.
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex gap-2">
-              <Input
-                value={filePath}
-                onChange={(e) => setFilePath(e.target.value)}
-                placeholder="Path to file…"
-                className="font-mono text-xs"
-              />
-              <Button variant="outline" size="sm" onClick={pickFile}>
-                <FolderOpen className="h-4 w-4" />
-              </Button>
-            </div>
-            <Input
-              value={expected}
-              onChange={(e) => setExpected(e.target.value)}
-              placeholder="Expected hex hash (algorithm auto-detected)…"
-              className="font-mono text-xs"
-            />
-            <Button onClick={runPaste} disabled={busyPaste} size="sm">
-              <FileSearch className="h-4 w-4" /> {busyPaste ? "Verifying…" : "Verify"}
-            </Button>
-
-            {pasteResult && (
-              <div className="rounded-md border p-3 text-xs">
-                <div className="flex items-center gap-2">
-                  <OutcomePill o={pasteResult.outcome} />
-                  <span className="text-muted-foreground">{algoLabel(pasteResult.algo)}</span>
-                </div>
-                <div className="mt-2 space-y-1">
-                  <div><span className="text-muted-foreground">expected </span><code className="font-mono">{pasteResult.expected}</code></div>
-                  <div><span className="text-muted-foreground">computed </span><code className="font-mono">{pasteResult.computed}</code></div>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Checksum file</CardTitle>
-            <p className="text-[11px] text-muted-foreground">
-              Use when you have a <code className="font-mono">SHASUMS.sha256</code> or <code className="font-mono">.md5</code> file from a release — every line is checked against the file it names. Root folder is where the listed paths resolve from.
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex gap-2">
-              <Input
-                value={checksumPath}
-                onChange={(e) => setChecksumPath(e.target.value)}
-                placeholder="SHASUMS / .sha256 / .md5 file…"
-                className="font-mono text-xs"
-              />
-              <Button variant="outline" size="sm" onClick={pickChecksum}>
-                <FolderOpen className="h-4 w-4" />
-              </Button>
-            </div>
-            <div className="flex gap-2">
-              <Input
-                value={rootDir}
-                onChange={(e) => setRootDir(e.target.value)}
-                placeholder="Root folder (defaults to checksum file's folder)…"
-                className="font-mono text-xs"
-              />
-              <Button variant="outline" size="sm" onClick={pickRoot}>
-                <FolderOpen className="h-4 w-4" />
-              </Button>
-            </div>
-            <Button onClick={runReport} disabled={busyReport} size="sm">
-              <FileSearch className="h-4 w-4" /> {busyReport ? "Verifying…" : "Verify all"}
-            </Button>
-
-            {report && (
-              <div className="space-y-2">
-                <div className="flex gap-3 text-[11px]">
-                  <span className="text-emerald-600 dark:text-emerald-400">{report.passed} pass</span>
-                  <span className="text-rose-600 dark:text-rose-400">{report.failed} fail</span>
-                  <span className="text-amber-600 dark:text-amber-400">{report.missing} missing</span>
-                </div>
-                <div className="max-h-72 overflow-auto rounded-md border">
-                  {report.entries.map((e, i) => (
-                    <VerifyRow
-                      key={`${e.path}-${i}`}
-                      e={e}
-                      className={`flex items-center gap-2 border-b text-[12px] last:border-0 ${rowPad}`}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+    <div className="min-w-0">
+      <div className="mb-1 flex items-center gap-2.5">
+        <span className="w-[72px] shrink-0 text-xs font-medium text-text-3">{label}</span>
+        <Ridge hex={hex} count={24} breakAt={diffAt} />
+        <Button
+          variant="ghost"
+          size="xs"
+          className="ml-auto"
+          icon={<IconCopy size={13} />}
+          onClick={() => void copyText(hex, `${label} hash`)}
+          aria-label={`Copy the ${label.toLowerCase()} hash`}
+        >
+          Copy
+        </Button>
       </div>
+      <HexFull hex={hex} diffAt={diffAt} className="selectable data text-[12.5px] leading-[1.7] text-text-1" />
     </div>
   );
 }
 
-function VerifyRow({ e, className }: { e: ChecksumEntryResult; className: string }) {
-  const onContextMenu = useContextMenu(() => {
-    const items = [
-      {
-        label: "Copy path",
-        onSelect: async () => {
-          try { await writeText(e.path); toast.success("Path copied"); }
-          catch (err) { toast.error(`Copy failed: ${errMsg(err)}`); }
-        },
-      },
-      {
-        label: "Copy expected hash",
-        onSelect: async () => {
-          try { await writeText(e.expected); toast.success("Expected hash copied"); }
-          catch (err) { toast.error(`Copy failed: ${errMsg(err)}`); }
-        },
-      },
-    ];
-    if (e.computed) {
-      items.push({
-        label: "Copy computed hash",
-        onSelect: async () => {
-          try { await writeText(e.computed!); toast.success("Computed hash copied"); }
-          catch (err) { toast.error(`Copy failed: ${errMsg(err)}`); }
-        },
-      });
-    }
-    return items;
-  });
+function PastePane() {
+  const s = useVerifyStore();
+  const hint = lengthHint(s.expected);
+  const r = s.paste;
+  const diffAt = r && r.outcome === "fail" ? firstDiff(r.expected, r.computed) : null;
+  const ambiguous = r && r.tried.length > 1;
+
   return (
-    <div className={className} onContextMenu={onContextMenu}>
-      <OutcomePill o={e.outcome} />
-      <span className="flex-1 truncate font-mono" title={e.path}>{e.path}</span>
-      <span className="text-[10px] text-muted-foreground">{algoLabel(e.algo)}</span>
+    <Section title="Check one file" note="Paste the hash a download page lists and pick the file you downloaded.">
+      <div className="space-y-3">
+        <div>
+          <FieldLabel htmlFor="verify-file">File</FieldLabel>
+          <div className="flex gap-1.5">
+            <Input
+              id="verify-file"
+              data
+              value={s.filePath}
+              onChange={(e) => s.set({ filePath: e.target.value })}
+              placeholder="/home/you/Downloads/ubuntu-24.04.1-desktop-amd64.iso"
+            />
+            <Button variant="secondary" size="md" icon={<IconFolder />} onClick={s.pickFile} aria-label="Choose a file" title="Choose a file" />
+          </div>
+        </div>
+        <div>
+          <FieldLabel htmlFor="verify-hash">Expected hash</FieldLabel>
+          <Input
+            id="verify-hash"
+            data
+            value={s.expected}
+            onChange={(e) => s.set({ expected: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void s.runPaste();
+            }}
+            placeholder="Paste it here, like c2e5b1c5e8a4f0d3…"
+          />
+          <p className={cn("mt-1.5 min-h-[19px] text-sm", hint?.startsWith("Only") || hint?.includes("doesn't") ? "text-warn" : "text-text-3")}>
+            {hint ?? "The algorithm is picked from the length of the hash."}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="primary" size="md" disabled={s.pasteBusy} kbd={["enter"]} onClick={() => void s.runPaste()}>
+            {s.pasteBusy ? "Checking" : "Check file"}
+          </Button>
+          {s.pasteBusy && <span className="text-sm text-text-3">Reading the file. Progress shows at the bottom.</span>}
+        </div>
+        {s.pasteError && <Notice>{s.pasteError}</Notice>}
+
+        {r && (
+          <div className="mt-2 pt-5 hairline-t" aria-live="polite">
+            <div className="flex items-center gap-4">
+              <Seal verdict={verdictOf(r.outcome)} size={58} stamp />
+              <div className="min-w-0">
+                <div className={cn("text-xl font-bold tracking-[-0.02em]", r.outcome === "pass" ? "text-pass" : "text-fail")}>
+                  {r.outcome === "pass" ? "It matches" : "It doesn't match"}
+                </div>
+                <div className="mt-0.5 truncate text-sm text-text-2" title={r.path}>
+                  {r.outcome === "pass" ? (
+                    <>
+                      {baseName(r.path)} has the {algoLabel(r.algo)} hash you expected.
+                    </>
+                  ) : ambiguous ? (
+                    <>None of {r.tried.map(algoLabel).join(", ")} gave the hash you expected.</>
+                  ) : (
+                    <>
+                      The {algoLabel(r.algo)} hash of {baseName(r.path)} is different. Download the file again.
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="mt-5 space-y-4">
+              <HexLine label="Expected" hex={r.expected} diffAt={diffAt} />
+              <HexLine label={r.outcome === "pass" ? "Computed" : `${algoLabel(r.algo)}`} hex={r.computed} diffAt={diffAt} />
+              {diffAt != null && (
+                <p className="text-sm text-text-3">
+                  The first difference is character {diffAt + 1} of {r.expected.length}.
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+type Filter = "all" | "fail" | "missing" | "pass";
+
+function EntryRow({ e, pad }: { e: ChecksumEntryResult; pad: string }) {
+  const [open, setOpen] = useState(false);
+  const canOpen = e.outcome === "fail" || e.outcome === "error";
+  const diffAt = e.computed && e.outcome === "fail" ? firstDiff(e.expected, e.computed) : null;
+  const onContextMenu = useContextMenu(() => [
+    { label: "Copy path", onSelect: () => void copyText(e.path, "Path") },
+    { label: "Copy expected hash", onSelect: () => void copyText(e.expected, "Expected hash") },
+    ...(e.computed ? [{ label: "Copy computed hash", onSelect: () => void copyText(e.computed!, "Computed hash") }] : []),
+  ]);
+  const algoText =
+    e.outcome === "fail" && e.tried.length > 1 ? `${e.tried.length} tried` : algoLabel(e.algo as Algo);
+  return (
+    <div className="hairline-b" onContextMenu={onContextMenu}>
+      <button
+        type="button"
+        disabled={!canOpen}
+        aria-expanded={canOpen ? open : undefined}
+        onClick={() => setOpen((v) => !v)}
+        className={cn("flex w-full min-w-0 items-center gap-3 text-left disabled:cursor-default", pad, canOpen && "hover:bg-hover")}
+      >
+        <span className="flex w-[118px] shrink-0 items-center gap-2">
+          <Seal verdict={verdictOf(e.outcome)} size={18} />
+          <span
+            className={cn(
+              "text-xs font-medium",
+              e.outcome === "pass" && "text-pass",
+              e.outcome === "fail" && "text-fail",
+              (e.outcome === "missing" || e.outcome === "error") && "text-warn",
+            )}
+          >
+            {VERDICT_LABEL[verdictOf(e.outcome)]}
+          </span>
+        </span>
+        <span className="data min-w-0 flex-1 truncate text-[12.5px] text-text-1" title={e.path}>
+          {e.path}
+        </span>
+        <span className="cq-label w-[92px] shrink-0 truncate text-right text-xs text-text-3" title={e.tried.map(algoLabel).join(", ")}>
+          {algoText}
+        </span>
+        <IconChevron
+          size={14}
+          className={cn("shrink-0 text-text-3 transition-transform duration-ui", open && "rotate-180", !canOpen && "invisible")}
+        />
+      </button>
+      {open && canOpen && (
+        <div className="space-y-3 px-4 pb-4 pl-[136px] max-[1100px]:pl-4">
+          {e.error ? (
+            <p className="selectable text-sm text-warn">{e.error}</p>
+          ) : (
+            <>
+              <HexLine label="Expected" hex={e.expected} diffAt={diffAt} />
+              {e.computed && <HexLine label={algoLabel(e.algo as Algo)} hex={e.computed} diffAt={diffAt} />}
+              {e.tried.length > 1 && (
+                <p className="text-sm text-text-3">Tried {e.tried.map(algoLabel).join(", ")}. None matched.</p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ListPane() {
+  const s = useVerifyStore();
+  const density = useDensity();
+  const pad = density === "compact" ? "px-3 py-1" : "px-3 py-2";
+  const [filter, setFilter] = useState<Filter>("all");
+  const r = s.report;
+  const shown = useMemo(() => {
+    if (!r) return [];
+    if (filter === "all") return r.entries;
+    if (filter === "missing") return r.entries.filter((e) => e.outcome === "missing" || e.outcome === "error");
+    return r.entries.filter((e) => e.outcome === filter);
+  }, [r, filter]);
+
+  return (
+    <Section
+      title="Check a checksum list"
+      note="A file like SHA256SUMS or B3SUMS from a release. Every line is checked against the file it names."
+    >
+      <div className="space-y-3">
+        <div>
+          <FieldLabel htmlFor="verify-list">Checksum list</FieldLabel>
+          <div className="flex gap-1.5">
+            <Input
+              id="verify-list"
+              data
+              value={s.checksumPath}
+              onChange={(e) => s.set({ checksumPath: e.target.value })}
+              placeholder="/home/you/Downloads/SHA256SUMS"
+            />
+            <Button variant="secondary" size="md" icon={<IconFolder />} onClick={() => void s.pickChecksum()} aria-label="Choose a checksum list" title="Choose a checksum list" />
+          </div>
+        </div>
+        <div>
+          <FieldLabel htmlFor="verify-root">Folder with the files</FieldLabel>
+          <div className="flex gap-1.5">
+            <Input
+              id="verify-root"
+              data
+              value={s.rootDir}
+              onChange={(e) => s.set({ rootDir: e.target.value })}
+              placeholder="Leave empty to use the list's own folder"
+            />
+            <Button variant="secondary" size="md" icon={<IconFolder />} onClick={() => void s.pickRoot()} aria-label="Choose a folder" title="Choose a folder" />
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {s.fileBusy ? (
+            <Button variant="secondary" size="md" kbd={["esc"]} onClick={s.cancelFile}>
+              Cancel
+            </Button>
+          ) : (
+            <Button variant="primary" size="md" onClick={() => void s.runFile()}>
+              Verify all
+            </Button>
+          )}
+          {s.fileBusy && <span className="text-sm text-text-3">Checking every file. Progress shows at the bottom.</span>}
+        </div>
+        {s.fileError && <Notice>{s.fileError}</Notice>}
+        {s.fileNotice && <Notice tone="plain">{s.fileNotice}</Notice>}
+
+        {r && (
+          <div className="mt-2 pt-4 hairline-t">
+            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Segmented
+                label="Show"
+                size="xs"
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { value: "all", label: "All", count: r.entries.length },
+                  { value: "fail", label: "Don't match", count: r.failed, tone: "fail" },
+                  { value: "missing", label: "Missing", count: r.missing + r.errors, tone: "warn" },
+                  { value: "pass", label: "Match", count: r.passed, tone: "pass" },
+                ]}
+              />
+              <span className="data truncate text-[11px] text-text-3" title={r.checksumPath}>
+                {baseName(r.checksumPath)}
+              </span>
+            </div>
+            {shown.length === 0 ? (
+              <p className="py-6 text-center text-sm text-text-3">
+                {filter === "fail" ? "Every file that is there matches." : `No ${filter === "missing" ? "missing" : "matching"} files.`}
+              </p>
+            ) : (
+              <div className="cq -mx-3 rounded-sm">
+                {shown.map((e, i) => (
+                  <EntryRow key={`${e.path}-${i}`} e={e} pad={pad} />
+                ))}
+              </div>
+            )}
+            <p className="mt-3 text-sm text-text-3">
+              Of {plural(r.entries.length, "file")}: {r.passed} {r.passed === 1 ? "matches" : "match"},{" "}
+              {r.failed} {r.failed === 1 ? "doesn't" : "don't"}, {r.missing} missing
+              {r.errors ? `, ${r.errors} unreadable` : ""}.
+            </p>
+          </div>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+export function VerifyView() {
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <ViewHeader title="Verify" note="Check a download against the hash its publisher lists." />
+      <div className="min-h-0 flex-1 overflow-auto">
+        <div className="grid min-w-0 grid-cols-1 min-[1180px]:grid-cols-2">
+          <div className="min-w-0 px-5 py-5 min-[1180px]:shadow-[inset_-1px_0_0_var(--line-1)] max-[1179px]:hairline-b">
+            <PastePane />
+          </div>
+          <div className="min-w-0 px-5 py-5">
+            <ListPane />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

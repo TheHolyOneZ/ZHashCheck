@@ -1,5 +1,3 @@
-// Copyright (c) 2026 TheHolyOneZ
-
 use serde::Serialize;
 use thiserror::Error;
 use ts_rs::TS;

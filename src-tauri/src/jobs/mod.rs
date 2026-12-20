@@ -1,6 +1,3 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-
 use crate::error::CoreError;
 use dashmap::DashMap;
 use once_cell::sync::Lazy;
@@ -44,6 +41,7 @@ pub struct Job {
     pub files_total: Arc<AtomicU64>,
     pub started: Instant,
     pub last_emit: Mutex<Instant>,
+    pub stage: Mutex<Option<&'static str>>,
 }
 
 impl Job {
@@ -57,7 +55,12 @@ impl Job {
             files_total: Arc::new(AtomicU64::new(0)),
             started: Instant::now(),
             last_emit: Mutex::new(Instant::now() - Duration::from_secs(1)),
+            stage: Mutex::new(None),
         }
+    }
+
+    pub fn set_stage(&self, stage: &'static str) {
+        *self.stage.lock() = Some(stage);
     }
 }
 
@@ -66,12 +69,19 @@ impl Job {
 #[serde(rename_all = "camelCase")]
 pub struct JobProgress {
     pub id: String,
+    #[ts(type = "number")]
     pub files_done: u64,
+    #[ts(type = "number")]
     pub files_total: u64,
+    #[ts(type = "number")]
     pub bytes_done: u64,
+    #[ts(type = "number")]
     pub bytes_total: u64,
+    #[ts(type = "number")]
     pub throughput_bps: u64,
+    #[ts(type = "number | null")]
     pub eta_s: Option<u64>,
+    pub stage: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -82,7 +92,6 @@ pub struct JobError {
     pub path: Option<String>,
     pub message: String,
 }
-
 
 pub static REGISTRY: Lazy<DashMap<String, Arc<Job>>> = Lazy::new(DashMap::new);
 
@@ -96,6 +105,45 @@ pub fn finish(id: &str) {
     REGISTRY.remove(id);
 }
 
+pub fn byte_progress(job: &Job) -> crate::hashing::ProgressCb {
+    let done = job.bytes_done.clone();
+    let mut last = 0u64;
+    Box::new(move |n| {
+        let delta = n.saturating_sub(last);
+        last = n;
+        done.fetch_add(delta, Ordering::Relaxed);
+    })
+}
+
+pub fn is_cancelled(job: &Job) -> bool {
+    job.cancel.load(Ordering::Relaxed)
+}
+
+pub fn spawn_ticker(app: AppHandle, job: Arc<Job>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(150));
+        if !REGISTRY.contains_key(&job.id.0) {
+            break;
+        }
+        emit_progress(&app, &job, true);
+    });
+}
+
+pub fn emit_report<T: Serialize + Clone>(app: &AppHandle, event: &str, job: &Job, report: T) {
+    #[derive(Serialize, Clone)]
+    struct Payload<T> {
+        id: String,
+        report: T,
+    }
+    let _ = app.emit(
+        event,
+        Payload {
+            id: job.id.0.clone(),
+            report,
+        },
+    );
+}
+
 pub fn cancel(id: &str) -> Result<(), CoreError> {
     let job = REGISTRY
         .get(id)
@@ -103,7 +151,6 @@ pub fn cancel(id: &str) -> Result<(), CoreError> {
     job.cancel.store(true, Ordering::Relaxed);
     Ok(())
 }
-
 
 pub fn emit_progress(app: &AppHandle, job: &Job, force: bool) {
     let now = Instant::now();
@@ -133,6 +180,7 @@ pub fn emit_progress(app: &AppHandle, job: &Job, force: bool) {
         bytes_total: bt,
         throughput_bps: thr,
         eta_s: eta,
+        stage: job.stage.lock().map(str::to_string),
     };
     let _ = app.emit("job:progress", payload);
 }
@@ -176,12 +224,14 @@ pub fn emit_done(app: &AppHandle, job: &Job) {
         bytes_done: u64,
         #[serde(rename = "tookMs")]
         took_ms: u64,
+        cancelled: bool,
     }
     let payload = Done {
         id: &job.id.0,
         files_done: job.files_done.load(Ordering::Relaxed),
         bytes_done: job.bytes_done.load(Ordering::Relaxed),
         took_ms: job.started.elapsed().as_millis() as u64,
+        cancelled: is_cancelled(job),
     };
     let _ = app.emit("job:done", &payload);
 }

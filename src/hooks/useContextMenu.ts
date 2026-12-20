@@ -1,6 +1,3 @@
-// Copyright (c) 2026 TheHolyOneZ
-
-
 import { useCallback, useEffect } from "react";
 import { useContextMenuStore, type MenuEntry } from "@/store/contextMenu";
 

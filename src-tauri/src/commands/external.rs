@@ -1,5 +1,3 @@
-// Copyright (c) 2026 TheHolyOneZ
-
 
 use std::process::Command;
 
